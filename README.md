@@ -16,7 +16,7 @@ L'outil demande directement à TON compte (CamPay, Notch Pay…) si l'argent est
 | ⛔ **Ne livre pas** | référence inconnue, paiement échoué, montant trop petit, reçu trop vieux ou **déjà utilisé** |
 
 ```bash
-npm install kinyan                               # dans ton projet
+npm install @leonelmaken/kinyan                               # dans ton projet
 # ou, pour essayer l'outil tout de suite :
 git clone https://github.com/leonelmaken/kinyan && cd kinyan
 node apps/verifie/server.mjs                     # mode démo, sans compte ni clé
@@ -27,7 +27,7 @@ node --env-file=apps/verifie/.env apps/verifie/server.mjs
 Dans ton code :
 
 ```js
-import { createVerifier, notchpayProvider } from 'kinyan';
+import { createVerifier, notchpayProvider } from '@leonelmaken/kinyan';
 const verifier = createVerifier({ provider: notchpayProvider({ publicKey: process.env.NOTCHPAY_PUBLIC_KEY }) });
 const r = await verifier.check({ reference: 'MP261201.1530.A12345', expectedAmount: 5000 });
 if (r.verdict === 'LIVRER') { /* donner la marchandise */ }
@@ -70,7 +70,7 @@ Plusieurs serveurs : remplace `fileStore` par une table avec contrainte UNIQUE s
 ## En 20 lignes
 
 ```js
-import { money, createPayment, gsmaProvider, reconcile, createMandate, authorize } from 'kinyan';
+import { money, createPayment, gsmaProvider, reconcile, createMandate, authorize } from '@leonelmaken/kinyan';
 
 const provider = gsmaProvider({ baseUrl: process.env.MMAPI_URL, headers: { Authorization: `Bearer ${process.env.MMAPI_TOKEN}` } });
 
