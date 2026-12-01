@@ -1,0 +1,13 @@
+{
+  "provider": { "port": 4010, "secret": "whsec_test", "apiKey": "test_key" },
+  "merchant": {
+    "payUrl": "http://localhost:4021/pay",
+    "orderUrl": "http://localhost:4021/orders/{orderId}",
+    "reconcileUrl": "http://localhost:4021/_test/reconcile",
+    "forceExpiryUrl": "http://localhost:4021/_test/force-expiry",
+    "effectsUrl": "http://localhost:4021/_test/effects/{orderId}",
+    "paidStates": ["PAID"],
+    "reviewStates": ["NEEDS_REVIEW"]
+  },
+  "report": "exemples/rapport-robuste.md"
+}

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vérifie avant de livrer — Kinyan</title>
+<style>
+  :root { --bg:#f6f4ef; --ink:#1d1b17; --muted:#6b665c; --card:#fff; --line:#e4dfd4;
+          --ok:#1f8a4c; --ok-bg:#e3f5ea; --wait:#b7791f; --wait-bg:#fdf1dc; --no:#c0392b; --no-bg:#fbe6e3; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:460px; margin:0 auto; padding:20px 16px 40px; }
+  header { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:6px; }
+  h1 { font-size:22px; margin:0; letter-spacing:-.01em; }
+  .mode { font-size:12px; color:var(--muted); border:1px solid var(--line); border-radius:99px; padding:2px 9px; }
+  p.lead { color:var(--muted); margin:4px 0 18px; }
+  form { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; display:grid; gap:12px; }
+  label { font-weight:600; font-size:15px; display:grid; gap:6px; }
+  input { font:inherit; font-size:20px; padding:12px 14px; border:1.5px solid var(--line); border-radius:12px; width:100%; background:#fff; }
+  input:focus { outline:none; border-color:var(--ink); }
+  button { font:inherit; font-weight:700; font-size:19px; padding:15px; border:0; border-radius:12px; background:var(--ink); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.55; }
+  #res { margin-top:18px; border-radius:18px; padding:22px 18px; text-align:center; display:none; }
+  #res.show { display:block; animation:pop .35s cubic-bezier(.2,1.4,.4,1); }
+  #res .icon { font-size:62px; line-height:1; }
+  #res .big { font-size:28px; font-weight:800; margin:10px 0 6px; letter-spacing:.01em; }
+  #res .why { font-size:16px; }
+  .LIVRER { background:var(--ok-bg); color:var(--ok); }
+  .ATTENDRE { background:var(--wait-bg); color:var(--wait); }
+  .NE_PAS_LIVRER { background:var(--no-bg); color:var(--no); }
+  .NE_PAS_LIVRER .icon { animation:shake .5s; }
+  .ATTENDRE .icon { animation:spin 2s linear infinite; display:inline-block; }
+  .rule { margin-top:22px; font-size:14px; color:var(--muted); border-left:3px solid var(--line); padding-left:12px; }
+  .demo { margin-top:14px; font-size:14px; color:var(--muted); }
+  .demo code { background:#fff; border:1px solid var(--line); border-radius:6px; padding:1px 6px; cursor:pointer; }
+  @keyframes pop { from { transform:scale(.9); opacity:0 } to { transform:none; opacity:1 } }
+  @keyframes shake { 20%,60% { transform:translateX(-8px) } 40%,80% { transform:translateX(8px) } }
+  @keyframes spin { to { transform:rotate(360deg) } }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Vérifie avant de livrer</h1><span class="mode">mode __MODE__</span></header>
+  <p class="lead">Ne crois pas la capture d'écran. Demande à ton compte si l'argent est vraiment là.</p>
+
+  <form id="f" autocomplete="off">
+    <label>Référence du paiement
+      <input id="ref" required minlength="4" maxlength="80" placeholder="ex. MP261201.1530.A12345" autocapitalize="characters">
+    </label>
+    <label>Montant que tu attends (FCFA)
+      <input id="montant" required inputmode="numeric" pattern="[0-9 ]+" placeholder="5000">
+    </label>
+    <label id="codeWrap">Code boutique
+      <input id="code" type="password" inputmode="numeric" placeholder="laisse vide si aucun">
+    </label>
+    <button id="go">Vérifier</button>
+  </form>
+
+  <div id="res" role="status" aria-live="polite"><div class="icon"></div><div class="big"></div><div class="why"></div></div>
+
+  <p class="rule">Règle simple : pas de confirmation ici = pas de marchandise. Même si le client insiste, même s'il montre un SMS.</p>
+  <p class="demo" id="demo" hidden>Essai : touche <code>DEMO-OK-5000</code> <code>DEMO-ATTENTE</code> <code>DEMO-ECHEC</code> <code>DEMO-VIEUX</code> ou invente une référence.</p>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const LOOK = { LIVRER: ['✅', 'Tu peux livrer'], ATTENDRE: ['⏳', 'Attends'], NE_PAS_LIVRER: ['⛔', 'Ne livre pas'] };
+  if ('__MODE__' === 'demo') { $('demo').hidden = false; $('montant').value = '5000'; }
+  $('demo').addEventListener('click', e => { if (e.target.tagName === 'CODE') { $('ref').value = e.target.textContent; $('f').requestSubmit(); } });
+  try { $('code').value = sessionStorage.getItem('kinyan-code') || ''; } catch {}
+
+  $('f').addEventListener('submit', async e => {
+    e.preventDefault();
+    const res = $('res'); res.className = ''; $('go').disabled = true; $('go').textContent = 'Je demande à ton compte…';
+    let r;
+    try {
+      try { sessionStorage.setItem('kinyan-code', $('code').value); } catch {}
+      const http = await fetch('/api/verifier', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ reference: $('ref').value, montant: $('montant').value.replace(/\s/g, ''), code: $('code').value }) });
+      r = await http.json();
+    } catch { r = { verdict: 'ATTENDRE', raison: "Pas de connexion avec l'outil. Ne livre pas encore." }; }
+    const [icon, big] = LOOK[r.verdict] || LOOK.NE_PAS_LIVRER;
+    res.querySelector('.icon').textContent = icon;
+    res.querySelector('.big').textContent = big;
+    res.querySelector('.why').textContent = r.raison || '';
+    void res.offsetWidth; res.className = 'show ' + (LOOK[r.verdict] ? r.verdict : 'NE_PAS_LIVRER');
+    if (navigator.vibrate && r.verdict === 'NE_PAS_LIVRER') navigator.vibrate([120, 60, 120]);
+    $('go').disabled = false; $('go').textContent = 'Vérifier';
+  });
+</script>
+</body>
+</html>

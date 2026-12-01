@@ -1,0 +1,27 @@
+# À copier dans .github/workflows/crash-test.yml de ton projet.
+# Bloque la fusion d'une pull request si l'intégration de paiement casse sous les pannes.
+name: Crash-test paiements
+on: [pull_request]
+jobs:
+  crash-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Récupérer le crash-test
+        run: git clone --depth 1 https://github.com/<ton-compte>/fintech-cemac /tmp/fintech-cemac
+      - name: Démarrer l'appli en mode test, branchée sur le simulateur
+        env:
+          CAMPAY_URL: http://localhost:4010        # l'appli appelle le simulateur au lieu de CamPay
+          CAMPAY_USERNAME: app_user
+          CAMPAY_PASSWORD: app_pass
+          CAMPAY_WEBHOOK_KEY: campay_webhook_key
+        run: |
+          npm ci && npm start &
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/health && break; sleep 1; done
+      - name: Lancer le crash-test
+        run: node /tmp/fintech-cemac/tools/chaos/chaos.mjs crash-test.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: rapport-crash-test, path: chaos-report.md }

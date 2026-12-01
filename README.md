@@ -1,0 +1,99 @@
+# Kinyan — le langage commun des paiements
+
+> En hébreu, *kinyan* (קִנְיָן) est le geste qui rend un échange définitif. Kinyan prouve qu'un paiement est vraiment arrivé avant que tu livres.
+
+Kinyan est une bibliothèque open source (Node 18+, **zéro dépendance**) qui s'installe **dans ton appli**. Elle ne touche jamais l'argent, n'oriente aucun paiement et ne règle rien : tu gardes tes propres contrats et identifiants chez chaque fournisseur. Elle ne te met donc pas dans le flux de paiement, la position qui fait de toi un prestataire régulé (COBAC en zone CEMAC, et ailleurs).
+
+## Vérifie avant de livrer (outil gratuit pour les commerçants)
+
+Le client montre une capture « Paiement réussi » ou un SMS. **Ce n'est pas une preuve** : ça se fabrique en 30 secondes.
+L'outil demande directement à TON compte (CamPay, Notch Pay…) si l'argent est arrivé, et répond en gros :
+
+| Réponse | Quand |
+|---|---|
+| ✅ **Tu peux livrer** | l'argent est sur ton compte, au bon montant, et ce reçu n'a jamais servi |
+| ⏳ **Attends** | le client n'a pas encore validé, ou le service ne répond pas |
+| ⛔ **Ne livre pas** | référence inconnue, paiement échoué, montant trop petit, reçu trop vieux ou **déjà utilisé** |
+
+```bash
+node apps/verifie/server.mjs                     # mode démo, sans compte ni clé
+cp apps/verifie/.env.example apps/verifie/.env   # puis remplis FOURNISSEUR et tes clés
+node --env-file=apps/verifie/.env apps/verifie/server.mjs
+```
+
+Dans ton code :
+
+```js
+import { createVerifier, notchpayProvider } from 'kinyan';
+const verifier = createVerifier({ provider: notchpayProvider({ publicKey: process.env.NOTCHPAY_PUBLIC_KEY }) });
+const r = await verifier.check({ reference: 'MP261201.1530.A12345', expectedAmount: 5000 });
+if (r.verdict === 'LIVRER') { /* donner la marchandise */ }
+```
+
+Garanties : en cas de panne, jamais « livrer » ; un même reçu ne sert qu'une fois, même tapé autrement (`mp-12 34` = `MP1234`) ou à deux caisses en même temps.
+Plusieurs serveurs : remplace `fileStore` par une table avec contrainte UNIQUE sur la référence.
+
+**À confirmer en bac à sable :** la forme exacte de la réponse CamPay `GET /api/transaction/{ref}/` (dates), et si Notch Pay refuse une `reference` déjà utilisée.
+
+## Le problème (2026)
+
+| Difficulté | Ce qui se passe | Ce que fait Kinyan |
+|---|---|---|
+| Fragmentation | 178 services de mobile money dans 54 pays, chacun avec son API | Un seul modèle de paiement, **aligné sur le standard GSMA Mobile Money API** ; un traducteur par fournisseur |
+| Réponse perdue | Timeout : a-t-on débité le client ? On relance et on débite deux fois | Identifiant client créé avant l'appel (= `X-CorrelationID` GSMA), état `UNKNOWN`, récupération via `/responses/{id}` |
+| Notifications | Perdues, en double, fausses, en retard | Signature vérifiée (refus si la clé manque), statut toujours relu, effet une seule fois, succès tardif → revue humaine |
+| Règlement multi-devises | Payé en XAF, réglé net de frais en USD, en EUR ou en **USDC sous le mobile money** | Registre à **trois montants** (demandé, confirmé, réglé) et rapprochement automatique : écarts de change, frais, règlements manquants ou fantômes |
+| Agents IA qui paient | Un agent IA utilise les identifiants d'un humain sans limite | **Mandats** : plafond par paiement et par jour, liste de bénéficiaires, validation humaine au-delà d'un seuil, clé d'idempotence obligatoire, piste d'audit |
+| Nouveaux rails (GIMACPAY, PI-SPI…) | Encore un format à intégrer | Même modèle : un traducteur de plus, prouvé par le crash-test |
+
+## Ce qu'il y a dedans
+
+| Module | Rôle |
+|---|---|
+| `src/money.mjs` | Argent exact en entiers (XAF/XOF 0 décimale, USD/EUR 2, USDC/USDT 6), répartition exacte, conversion à arrondi explicite |
+| `src/payment.mjs` | Modèle de paiement aligné GSMA, machine à états stricte, effet métier unique |
+| `src/ledger.mjs` | Registre à trois montants, rapprochement, totaux par devise |
+| `src/mandate.mjs` | Mandats de paiement pour agents IA |
+| `src/adapters/gsma.mjs` | Traducteur pour **tout fournisseur conforme GSMA** |
+| `src/adapters/campay.mjs` | Traducteur CamPay (Cameroun) |
+| `crash-test/` | Simulateur de pannes : 10 scénarios, perte chiffrée, badge, mode CI |
+
+## En 20 lignes
+
+```js
+import { money, createPayment, gsmaProvider, reconcile, createMandate, authorize } from 'kinyan';
+
+const provider = gsmaProvider({ baseUrl: process.env.MMAPI_URL, headers: { Authorization: `Bearer ${process.env.MMAPI_TOKEN}` } });
+
+const p = createPayment({ type: 'merchantpay', amount: money('5000', 'XAF'),
+  debitParty: [{ key: 'msisdn', value: '237677777777' }], creditParty: [{ key: 'walletid', value: 'BOUTIQUE' }] });
+await db.save(p);                         // enregistrer AVANT l'appel : p.id est la clé anti-doublon
+await provider.initiate(p);               // PENDING, PAID, FAILED… ou UNKNOWN si le réseau a coupé
+
+// Notification reçue, ou job de rapprochement : on relit toujours le statut chez le fournisseur.
+const { effect } = await provider.refresh(p);
+if (effect === 'FULFIL') await livrer(p); // garanti une seule fois
+
+// Agent IA : il ne paie que dans son mandat.
+const m = createMandate({ agentId: 'compta-ia', currency: 'XAF', maxPerPayment: '50000', maxPerDay: '100000',
+  humanApprovalAbove: '20000', allowedCounterparties: ['ENEO'], expiresAt: '2026-12-31', purpose: 'factures' });
+authorize(m, { amount: money('30000', 'XAF'), counterparty: 'ENEO', type: 'billpay', idempotencyKey: 'f-12' }, { spentToday: money('0', 'XAF') });
+// → { decision: 'NEEDS_HUMAN', reasons: ['au-dessus du seuil de validation humaine'] }
+```
+
+## Preuves
+
+- `npm test` : 14 tests, dont un fournisseur GSMA simulé (réponse perdue puis nouvel essai = **1 seul débit**) et CamPay sur le crash-test (jeton expiré, réponse perdue, signature).
+- `crash-test/` : intégration CamPay naïve **1/10, 134 950 FCFA perdus** ; intégration robuste **10/10, 0 FCFA**.
+
+## Limites connues
+
+- CamPay : le format de la signature des notifications, le refus des doublons de référence et la forme de l'historique ne sont pas documentés publiquement. Le traducteur prend l'hypothèse la plus prudente ; **à confirmer sur un compte démo**.
+- GSMA : écrit d'après la spécification 1.2. Chaque fournisseur peut avoir des variantes (authentification, chemins) : `paths` et `headers` sont configurables.
+- Kinyan ne donne aucun avis juridique et ne remplace ni l'agrément ni le KYC.
+
+## Feuille de route
+
+Traducteurs Notch Pay, MTN MoMo, M-Pesa, Wave et PI-SPI (API Business) · dialecte GSMA du crash-test · import des relevés fournisseurs (CSV) dans le registre · skill pour assistants IA (issu de `fintech-cemac`).
+
+Licence MIT — Leonel Maken

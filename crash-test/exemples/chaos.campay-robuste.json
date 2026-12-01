@@ -1,0 +1,13 @@
+{
+  "provider": { "port": 4010, "dialect": "campay", "username": "app_user", "password": "app_pass",
+                "webhookKey": "campay_webhook_key", "webhookUrl": "http://localhost:4031/webhook", "tokenTtlSec": 3600 },
+  "merchant": {
+    "payUrl": "http://localhost:4031/pay",
+    "orderUrl": "http://localhost:4031/orders/{orderId}",
+    "reconcileUrl": "http://localhost:4031/_test/reconcile",
+    "forceExpiryUrl": "http://localhost:4031/_test/force-expiry",
+    "effectsUrl": "http://localhost:4031/_test/effects/{orderId}"
+  },
+  "report": "exemples/rapport-campay-robuste.md",
+  "badge": "exemples/badge-campay-robuste.svg"
+}
