@@ -16,6 +16,9 @@ L'outil demande directement à TON compte (CamPay, Notch Pay…) si l'argent est
 | ⛔ **Ne livre pas** | référence inconnue, paiement échoué, montant trop petit, reçu trop vieux ou **déjà utilisé** |
 
 ```bash
+npm install kinyan                               # dans ton projet
+# ou, pour essayer l'outil tout de suite :
+git clone https://github.com/leonelmaken/kinyan && cd kinyan
 node apps/verifie/server.mjs                     # mode démo, sans compte ni clé
 cp apps/verifie/.env.example apps/verifie/.env   # puis remplis FOURNISSEUR et tes clés
 node --env-file=apps/verifie/.env apps/verifie/server.mjs
@@ -33,7 +36,10 @@ if (r.verdict === 'LIVRER') { /* donner la marchandise */ }
 Garanties : en cas de panne, jamais « livrer » ; un même reçu ne sert qu'une fois, même tapé autrement (`mp-12 34` = `MP1234`) ou à deux caisses en même temps.
 Plusieurs serveurs : remplace `fileStore` par une table avec contrainte UNIQUE sur la référence.
 
-**À confirmer en bac à sable :** la forme exacte de la réponse CamPay `GET /api/transaction/{ref}/` (dates), et si Notch Pay refuse une `reference` déjà utilisée.
+**Testé en bac à sable (déc. 2026) :**
+- **CamPay (demo.campay.net)** : la lecture `GET /api/transaction/{ref}/` fonctionne ; une référence inconnue (403 « Invalid transaction reference ») est traitée comme introuvable. ⚠️ Le bac à sable CamPay renvoie toujours un montant `0.00`, même pour un paiement réussi (CamPay : « le demo est juste pour les tests »). Kinyan refuse alors de dire « livrer » : c'est voulu (fail-closed). En compte Live, le vrai montant est renvoyé.
+- **Notch Pay (clés `pk_test…`)** : la vérification se fait avec la référence Notch (`trx.test_…`), pas avec ta référence marchande.
+- Pas encore confirmé : le comportement en compte **Live** sur un vrai paiement.
 
 ## Le problème (2026)
 
@@ -56,6 +62,9 @@ Plusieurs serveurs : remplace `fileStore` par une table avec contrainte UNIQUE s
 | `src/mandate.mjs` | Mandats de paiement pour agents IA |
 | `src/adapters/gsma.mjs` | Traducteur pour **tout fournisseur conforme GSMA** |
 | `src/adapters/campay.mjs` | Traducteur CamPay (Cameroun) |
+| `src/adapters/notchpay.mjs` | Traducteur Notch Pay (signature `X-Notch-Signature` vérifiée) |
+| `src/verify.mjs` | Vérificateur « livrer / attendre / ne pas livrer », registre anti-réutilisation des reçus |
+| `apps/verifie/` | Petite page web prête à l'emploi pour le commerçant |
 | `crash-test/` | Simulateur de pannes : 10 scénarios, perte chiffrée, badge, mode CI |
 
 ## En 20 lignes
@@ -83,7 +92,7 @@ authorize(m, { amount: money('30000', 'XAF'), counterparty: 'ENEO', type: 'billp
 
 ## Preuves
 
-- `npm test` : 14 tests, dont un fournisseur GSMA simulé (réponse perdue puis nouvel essai = **1 seul débit**) et CamPay sur le crash-test (jeton expiré, réponse perdue, signature).
+- `npm test` : 25 tests, dont un fournisseur GSMA simulé (réponse perdue puis nouvel essai = **1 seul débit**) et CamPay sur le crash-test (jeton expiré, réponse perdue, signature).
 - `crash-test/` : intégration CamPay naïve **1/10, 134 950 FCFA perdus** ; intégration robuste **10/10, 0 FCFA**.
 
 ## Limites connues
@@ -94,6 +103,6 @@ authorize(m, { amount: money('30000', 'XAF'), counterparty: 'ENEO', type: 'billp
 
 ## Feuille de route
 
-Traducteurs Notch Pay, MTN MoMo, M-Pesa, Wave et PI-SPI (API Business) · dialecte GSMA du crash-test · import des relevés fournisseurs (CSV) dans le registre · skill pour assistants IA (issu de `fintech-cemac`).
+Test sur compte CamPay Live · traducteurs MTN MoMo, M-Pesa, Wave et PI-SPI (API Business) · dialecte GSMA du crash-test · import des relevés fournisseurs (CSV) dans le registre · skill pour assistants IA (issu de `fintech-cemac`).
 
 Licence MIT — Leonel Maken
