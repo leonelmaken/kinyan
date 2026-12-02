@@ -12,34 +12,62 @@ export const VERDICTS = Object.freeze({ LIVRER: 'LIVRER', ATTENDRE: 'ATTENDRE', 
 // Registre des références déjà « encaissées » : empêche de montrer deux fois le même vrai reçu.
 // claim() est synchrone (vérifier + écrire sans await entre les deux) : sûr dans un seul processus Node.
 // Plusieurs serveurs ou caisses sur des machines différentes -> base de données avec contrainte UNIQUE.
+// Le registre garde aussi des « notes » (première attente vue, refus donné) : elles servent au délai
+// d'attente et à l'alerte « l'argent est arrivé après un refus ». Les notes ne bloquent jamais un paiement.
 export function memoryStore() {
   const used = new Map();
-  return { get: ref => used.get(ref) ?? null, claim(ref, info) { if (used.has(ref)) return false; used.set(ref, info); return true; } };
+  const notes = new Map();
+  return {
+    get: ref => used.get(ref) ?? null,
+    claim(ref, info) { if (used.has(ref)) return false; used.set(ref, info); return true; },
+    getNote: ref => notes.get(ref) ?? null,
+    setNote(ref, info) { notes.set(ref, { ...(notes.get(ref) ?? {}), ...info }); },
+  };
 }
 
 export function fileStore(path) {
   let used = {};
   try { used = JSON.parse(fs.readFileSync(path, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const NOTES = '__notes';                                 // les clés de reçus n'ont jamais de « _ » : pas de collision
+  const save = () => {
+    const tmp = `${path}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(used, null, 2));
+    fs.renameSync(tmp, path);                              // écriture atomique : pas de fichier à moitié écrit
+  };
   return {
-    get: ref => used[ref] ?? null,
+    get: ref => (ref === NOTES ? null : used[ref] ?? null),
     claim(ref, info) {
-      if (used[ref]) return false;
+      if (ref === NOTES || used[ref]) return false;
       used[ref] = info;
-      const tmp = `${path}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(used, null, 2));
-      fs.renameSync(tmp, path);                              // écriture atomique : pas de fichier à moitié écrit
+      save();
       return true;
     },
+    getNote: ref => used[NOTES]?.[ref] ?? null,
+    setNote(ref, info) { used[NOTES] = { ...(used[NOTES] ?? {}), [ref]: { ...(used[NOTES]?.[ref] ?? {}), ...info } }; save(); },
   };
+}
+
+// Pourquoi un paiement a échoué, en mots de commerçant (statut brut du fournisseur).
+function whyFailed(raw) {
+  const s = String(raw ?? '').toLowerCase();
+  if (/expir/.test(s)) return { code: 'EXPIRE', raison: "Le paiement a expiré : le client n'a pas validé à temps. Demande-lui de payer à nouveau." };
+  if (/cancel/.test(s)) return { code: 'ANNULE', raison: 'Le client a annulé le paiement. Rien n\'est arrivé sur ton compte.' };
+  return { code: 'ECHEC', raison: "Le paiement a été refusé (solde insuffisant, code faux ou erreur de l'opérateur). Rien n'est arrivé sur ton compte." };
 }
 
 const clean = ref => String(ref ?? '').trim();
 // Clé du registre : majuscules, sans espaces ni tirets. « mp-12 34 » et « MP1234 » sont le MÊME reçu.
 const keyOf = ref => clean(ref).toUpperCase().replace(/[\s\-_.]/g, '');
 
-export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 72, now = () => Date.now() }) {
+export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 72, pendingTimeoutMinutes = 15, now = () => Date.now() }) {
   if (!provider?.lookup) throw new Error('Le fournisseur doit savoir lire un paiement (lookup)');
   const no = (raison, extra = {}) => ({ verdict: VERDICTS.NE_PAS_LIVRER, raison, ...extra });
+  const getNote = key => (typeof store.getNote === 'function' ? store.getNote(key) : null);
+  const setNote = (key, info) => { if (typeof store.setNote === 'function') store.setNote(key, info); };
+  const refuse = (key, code, raison, extra = {}) => {      // un refus est noté : si l'argent arrive plus tard, on prévient
+    setNote(key, { refusedAt: new Date(now()).toISOString(), refusedFor: code });
+    return no(raison, { statut: code, ...extra });
+  };
 
   return {
     async check({ reference, expectedAmount, currency = 'XAF', cashier = null }) {
@@ -56,9 +84,20 @@ export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 
       try { t = await provider.lookup(ref); }
       catch { return { verdict: VERDICTS.ATTENDRE, raison: 'Impossible de joindre le service de paiement. Ne livre pas encore, réessaie dans une minute.' }; }
 
-      if (!t) return no("Aucun paiement avec cette référence sur TON compte. La capture ou le SMS montré n'est pas une preuve.");
-      if (t.status === 'failed') return no(`Le paiement a échoué ou a été annulé (${t.rawStatus ?? 'échec'}).`);
-      if (t.status !== 'completed') return { verdict: VERDICTS.ATTENDRE, raison: "Le client n'a pas encore validé avec son code. Attends la confirmation, puis vérifie à nouveau." };
+      if (!t) return no("Aucun paiement avec cette référence sur TON compte. La capture ou le SMS montré n'est pas une preuve.", { statut: 'INCONNU' });
+      if (t.status === 'failed') { const f = whyFailed(t.rawStatus); return refuse(key, f.code, f.raison); }
+      if (t.status !== 'completed') {
+        // Attente : depuis quand ? Date du fournisseur si elle existe, sinon la première fois qu'on l'a vue en attente.
+        const note = getNote(key);
+        let since = Date.parse(t.createdAt || '');
+        if (!Number.isFinite(since)) since = Date.parse(note?.pendingSince || '');
+        if (!Number.isFinite(since)) { since = now(); setNote(key, { pendingSince: new Date(since).toISOString() }); }
+        const minutes = Math.floor((now() - since) / 60_000);
+        if (minutes >= pendingTimeoutMinutes)
+          return refuse(key, 'ABANDON', `Le client n'a pas validé depuis ${minutes} min. Ne livre pas. Si l'argent arrive plus tard, une nouvelle vérification te le dira.`, { attenteMinutes: minutes });
+        return { verdict: VERDICTS.ATTENDRE, statut: 'EN_ATTENTE', attenteMinutes: minutes,
+          raison: `Le client n'a pas encore validé avec son code (depuis ${minutes} min). Attends la confirmation, puis vérifie à nouveau.` };
+      }
       if (!t.amount) return no('Le service ne donne pas le montant : vérification impossible.');
       if (t.amount.currency !== expected.currency) return no(`Devise différente : reçu ${format(t.amount)}, attendu ${format(expected)}.`);
       if (t.amount.minor < expected.minor) return no(`Montant insuffisant : reçu ${format(t.amount)}, attendu ${format(expected)}.`, { recu: toDecimal(t.amount) });
@@ -71,26 +110,35 @@ export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 
       const info = { at: new Date(now()).toISOString(), montant: toDecimal(t.amount), devise: t.amount.currency, caisse: cashier };
       if (!store.claim(key, info)) return no('Cette référence vient juste d\'être utilisée à une autre caisse.');
       const plus = t.amount.minor > expected.minor ? ` (le client a payé ${format(t.amount)}, plus que prévu)` : '';
-      return { verdict: VERDICTS.LIVRER, raison: `Argent bien reçu sur ton compte : ${format(t.amount)}${plus}.`, recu: toDecimal(t.amount) };
+      const ok = { verdict: VERDICTS.LIVRER, statut: 'PAYE', raison: `Argent bien reçu sur ton compte : ${format(t.amount)}${plus}.`, recu: toDecimal(t.amount) };
+      // Succès tardif : on avait dit « ne livre pas » (attente trop longue, expiré…) et l'argent est arrivé ensuite.
+      const note = getNote(key);
+      if (note?.refusedAt)
+        ok.alerte = `Ce paiement avait été refusé le ${new Date(note.refusedAt).toLocaleString('fr-FR')}, puis l'argent est arrivé. Si le client est reparti sans marchandise, rappelle-le.`;
+      return ok;
     },
   };
 }
 
 // Faux fournisseur pour essayer l'outil sans compte ni clé. Références de démonstration :
-//   DEMO-OK-5000 (payé 5000), DEMO-ATTENTE, DEMO-ECHEC, DEMO-VIEUX (payé il y a 10 jours), tout le reste = inconnu
+//   DEMO-OK-5000 (payé 5000), DEMO-ATTENTE, DEMO-ECHEC, DEMO-EXPIRE, DEMO-ANNULE,
+//   DEMO-ABANDON (en attente depuis 20 min), DEMO-VIEUX (payé il y a 10 jours), tout le reste = inconnu
 export function demoProvider({ now = () => Date.now() } = {}) {
   const table = {
     'DEMO-OK-5000':  { status: 'completed', rawStatus: 'complete', amount: money('5000', 'XAF'), completedAt: () => new Date(now()).toISOString() },
     'DEMO-OK-15000': { status: 'completed', rawStatus: 'complete', amount: money('15000', 'XAF'), completedAt: () => new Date(now()).toISOString() },
     'DEMO-ATTENTE':  { status: 'pending', rawStatus: 'pending', amount: money('5000', 'XAF') },
     'DEMO-ECHEC':    { status: 'failed', rawStatus: 'failed', amount: money('5000', 'XAF') },
+    'DEMO-EXPIRE':   { status: 'failed', rawStatus: 'expired', amount: money('5000', 'XAF') },
+    'DEMO-ANNULE':   { status: 'failed', rawStatus: 'canceled', amount: money('5000', 'XAF') },
+    'DEMO-ABANDON':  { status: 'pending', rawStatus: 'pending', amount: money('5000', 'XAF'), createdAt: () => new Date(now() - 20 * 60_000).toISOString() },
     'DEMO-VIEUX':    { status: 'completed', rawStatus: 'complete', amount: money('5000', 'XAF'), completedAt: () => new Date(now() - 10 * 86400_000).toISOString() },
   };
   return {
     name: 'demo',
     async lookup(ref) {
       const t = table[ref.toUpperCase()];
-      return t ? { ...t, reference: ref, completedAt: t.completedAt?.() ?? null } : null;
+      return t ? { ...t, reference: ref, completedAt: t.completedAt?.() ?? null, createdAt: t.createdAt?.() ?? null } : null;
     },
   };
 }

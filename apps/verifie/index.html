@@ -25,6 +25,7 @@
   #res .icon { font-size:62px; line-height:1; }
   #res .big { font-size:28px; font-weight:800; margin:10px 0 6px; letter-spacing:.01em; }
   #res .why { font-size:16px; }
+  #res .alerte { margin-top:12px; padding:10px 12px; border-radius:10px; background:#fff7e0; color:#7a4b00; font-size:15px; font-weight:600; text-align:left; }
   .LIVRER { background:var(--ok-bg); color:var(--ok); }
   .ATTENDRE { background:var(--wait-bg); color:var(--wait); }
   .NE_PAS_LIVRER { background:var(--no-bg); color:var(--no); }
@@ -57,10 +58,10 @@
     <button id="go">Vérifier</button>
   </form>
 
-  <div id="res" role="status" aria-live="polite"><div class="icon"></div><div class="big"></div><div class="why"></div></div>
+  <div id="res" role="status" aria-live="polite"><div class="icon"></div><div class="big"></div><div class="why"></div><div class="alerte" hidden></div></div>
 
   <p class="rule">Règle simple : pas de confirmation ici = pas de marchandise. Même si le client insiste, même s'il montre un SMS.</p>
-  <p class="demo" id="demo" hidden>Essai : touche <code>DEMO-OK-5000</code> <code>DEMO-ATTENTE</code> <code>DEMO-ECHEC</code> <code>DEMO-VIEUX</code> ou invente une référence.</p>
+  <p class="demo" id="demo" hidden>Essai : touche <code>DEMO-OK-5000</code> <code>DEMO-ATTENTE</code> <code>DEMO-ECHEC</code> <code>DEMO-EXPIRE</code> <code>DEMO-ANNULE</code> <code>DEMO-ABANDON</code> <code>DEMO-VIEUX</code> ou invente une référence.</p>
 </main>
 <script>
   const $ = id => document.getElementById(id);
@@ -83,6 +84,7 @@
     res.querySelector('.icon').textContent = icon;
     res.querySelector('.big').textContent = big;
     res.querySelector('.why').textContent = r.raison || '';
+    const al = res.querySelector('.alerte'); al.textContent = r.alerte ? '⚠️ ' + r.alerte : ''; al.hidden = !r.alerte;
     void res.offsetWidth; res.className = 'show ' + (LOOK[r.verdict] ? r.verdict : 'NE_PAS_LIVRER');
     if (navigator.vibrate && r.verdict === 'NE_PAS_LIVRER') navigator.vibrate([120, 60, 120]);
     $('go').disabled = false; $('go').textContent = 'Vérifier';

@@ -105,3 +105,66 @@ test('Notch Pay : signature du webhook (corps brut, hex) et refus sans secret', 
   assert.equal(np.verifyNotification(body, 'zz'), false);
   assert.equal(notchpayProvider({ publicKey: 'test_cle' }).verifyNotification(body, sig), false);
 });
+
+// --- v0.3 : statuts intermédiaires (en attente, expiré, annulé) et succès tardif ---
+
+test('expiré / annulé / refusé : trois messages différents, jamais LIVRER', async () => {
+  const ver = v();
+  const exp = await ver.check({ reference: 'DEMO-EXPIRE', expectedAmount: 5000 });
+  const ann = await ver.check({ reference: 'DEMO-ANNULE', expectedAmount: 5000 });
+  const ech = await ver.check({ reference: 'DEMO-ECHEC', expectedAmount: 5000 });
+  assert.deepEqual([exp.statut, ann.statut, ech.statut], ['EXPIRE', 'ANNULE', 'ECHEC']);
+  for (const r of [exp, ann, ech]) assert.equal(r.verdict, 'NE_PAS_LIVRER');
+  assert.match(exp.raison, /expiré/);
+  assert.match(ann.raison, /annulé/);
+});
+
+test('en attente depuis trop longtemps (date du fournisseur) : NE_PAS_LIVRER, plus d\'attente sans fin', async () => {
+  const r = await v().check({ reference: 'DEMO-ABANDON', expectedAmount: 5000 });
+  assert.equal(r.verdict, 'NE_PAS_LIVRER');
+  assert.equal(r.statut, 'ABANDON');
+  assert.ok(r.attenteMinutes >= 15);
+});
+
+test('en attente sans date du fournisseur : le délai part de la première vérification', async () => {
+  let t = Date.parse('2026-12-02T10:00:00Z');
+  const ver = createVerifier({ provider: demoProvider({ now: () => t }), now: () => t, pendingTimeoutMinutes: 15 });
+  assert.equal((await ver.check({ reference: 'DEMO-ATTENTE', expectedAmount: 5000 })).verdict, 'ATTENDRE');
+  t += 10 * 60_000;
+  const r10 = await ver.check({ reference: 'DEMO-ATTENTE', expectedAmount: 5000 });
+  assert.equal(r10.verdict, 'ATTENDRE');
+  assert.equal(r10.attenteMinutes, 10);
+  t += 6 * 60_000;
+  assert.equal((await ver.check({ reference: 'DEMO-ATTENTE', expectedAmount: 5000 })).statut, 'ABANDON');
+});
+
+test('succès tardif : refusé pour attente trop longue, puis l\'argent arrive -> LIVRER avec alerte', async () => {
+  let t = Date.parse('2026-12-02T10:00:00Z');
+  let status = 'pending';
+  const provider = { lookup: async ref => ({ reference: ref, status, rawStatus: status === 'completed' ? 'complete' : 'pending',
+    amount: { minor: 5000n, currency: 'XAF' }, createdAt: '2026-12-02T10:00:00Z', completedAt: status === 'completed' ? new Date(t).toISOString() : null }) };
+  const ver = createVerifier({ provider, now: () => t });
+  t += 20 * 60_000;
+  assert.equal((await ver.check({ reference: 'MP-LENT-01', expectedAmount: 5000 })).statut, 'ABANDON');
+  status = 'completed'; t += 5 * 60_000;
+  const r = await ver.check({ reference: 'MP-LENT-01', expectedAmount: 5000 });
+  assert.equal(r.verdict, 'LIVRER');
+  assert.match(r.alerte, /refusé/);
+});
+
+test('paiement normal : pas d\'alerte', async () => {
+  const r = await v().check({ reference: 'DEMO-OK-5000', expectedAmount: 5000 });
+  assert.equal(r.alerte, undefined);
+});
+
+test('registre fichier : la note de refus survit au redémarrage et ne bloque pas le paiement', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kinyan-')), 'registre.json');
+  const t = Date.parse('2026-12-02T10:00:00Z');
+  const pending = { lookup: async ref => ({ reference: ref, status: 'failed', rawStatus: 'expired', amount: null }) };
+  await createVerifier({ provider: pending, store: fileStore(file), now: () => t }).check({ reference: 'MP-EXP-77', expectedAmount: 5000 });
+  const paid = { lookup: async ref => ({ reference: ref, status: 'completed', rawStatus: 'complete', amount: { minor: 5000n, currency: 'XAF' }, completedAt: new Date(t).toISOString() }) };
+  const r = await createVerifier({ provider: paid, store: fileStore(file), now: () => t }).check({ reference: 'MP-EXP-77', expectedAmount: 5000 });
+  assert.equal(r.verdict, 'LIVRER');
+  assert.ok(r.alerte);
+  assert.equal(fileStore(file).get('NOTES'), null);
+});

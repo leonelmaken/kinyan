@@ -1,6 +1,6 @@
 {
   "name": "@leonelmaken/kinyan",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Vérifie qu'un paiement mobile money (CamPay, Notch Pay, GSMA) est vraiment arrivé avant de livrer. Zéro dépendance.",
   "keywords": ["mobile-money", "campay", "notchpay", "gsma", "paiement", "cameroun", "cemac", "momo", "orange-money", "webhook", "idempotence"],
   "type": "module",

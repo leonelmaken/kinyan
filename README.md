@@ -33,6 +33,11 @@ const r = await verifier.check({ reference: 'MP261201.1530.A12345', expectedAmou
 if (r.verdict === 'LIVRER') { /* donner la marchandise */ }
 ```
 
+Statuts intermédiaires (v0.3) :
+- **Attente sans fin** : si le client ne valide pas son code, l'outil dit « attends » pendant 15 min (`pendingTimeoutMinutes`), puis « ne livre pas ». Sans date côté fournisseur, le délai part de la première vérification.
+- **Raison précise** : `statut` vaut `EXPIRE`, `ANNULE`, `ECHEC`, `ABANDON`, `INCONNU`, `EN_ATTENTE` ou `PAYE`, avec un message clair pour le commerçant.
+- **Succès tardif** : si l'argent arrive après un refus, la vérification suivante dit « livrer » avec une `alerte` (« rappelle le client »).
+
 Garanties : en cas de panne, jamais « livrer » ; un même reçu ne sert qu'une fois, même tapé autrement (`mp-12 34` = `MP1234`) ou à deux caisses en même temps.
 Plusieurs serveurs : remplace `fileStore` par une table avec contrainte UNIQUE sur la référence.
 
@@ -92,7 +97,7 @@ authorize(m, { amount: money('30000', 'XAF'), counterparty: 'ENEO', type: 'billp
 
 ## Preuves
 
-- `npm test` : 25 tests, dont un fournisseur GSMA simulé (réponse perdue puis nouvel essai = **1 seul débit**) et CamPay sur le crash-test (jeton expiré, réponse perdue, signature).
+- `npm test` : 31 tests, dont un fournisseur GSMA simulé (réponse perdue puis nouvel essai = **1 seul débit**) et CamPay sur le crash-test (jeton expiré, réponse perdue, signature).
 - `crash-test/` : intégration CamPay naïve **1/10, 134 950 FCFA perdus** ; intégration robuste **10/10, 0 FCFA**.
 
 ## Limites connues
