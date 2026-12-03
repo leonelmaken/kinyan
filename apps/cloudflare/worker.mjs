@@ -89,7 +89,8 @@ export default {
       if (tooMany(request.headers.get('cf-connecting-ip') || 'x')) return json(429, { verdict: 'ATTENDRE', raison: 'Trop de vérifications. Patiente une minute.' });
       if (mode !== 'demo' && !env.CODE_BOUTIQUE) return json(503, { verdict: 'ATTENDRE', raison: 'Outil pas encore configuré (code boutique manquant).' });
       let b; try { b = await request.json(); } catch { return json(400, { verdict: 'NE_PAS_LIVRER', raison: 'Demande illisible.' }); }
-      if (mode !== 'demo' && env.CODE_BOUTIQUE && !sameSecret(b.code, env.CODE_BOUTIQUE))   // la démo est publique : pas de code { await count(q, 'code_refuse'); return json(401, { verdict: 'NE_PAS_LIVRER', raison: 'Code boutique incorrect.' }); }
+      // la démo est publique : pas de code boutique pour elle
+      if (mode !== 'demo' && env.CODE_BOUTIQUE && !sameSecret(b.code, env.CODE_BOUTIQUE)) { await count(q, 'code_refuse'); return json(401, { verdict: 'NE_PAS_LIVRER', raison: 'Code boutique incorrect.' }); }
       const verifier = createVerifier({ provider: provider(env, q), store, maxAgeHours: Number(env.AGE_MAX_HEURES || 72) });
       const r = await verifier.check({ reference: String(b.reference || '').slice(0, 80), expectedAmount: String(b.montant || '').replace(/\s/g, ''), cashier: String(b.caisse || '').slice(0, 40) || null });
       if (mode === 'releve' && r.statut === 'INCONNU') {
