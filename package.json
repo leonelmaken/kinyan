@@ -8,7 +8,7 @@
   "exports": { ".": "./src/index.mjs" },
   "bin": { "kinyan-crash-test": "crash-test/chaos.mjs" },
   "files": ["src/", "crash-test/", "apps/verifie/server.mjs", "apps/verifie/index.html", "apps/verifie/.env.example", "README.md", "LICENSE"],
-  "scripts": { "test": "node --test test/core.test.mjs test/adapters.test.mjs test/verify.test.mjs test/v04.test.mjs test/v05.test.mjs test/v06.test.mjs test/v07.test.mjs test/v08.test.mjs test/v09.test.mjs test/v10.test.mjs" },
+  "scripts": { "test": "node --test test/core.test.mjs test/adapters.test.mjs test/verify.test.mjs test/v04.test.mjs test/v05.test.mjs test/v06.test.mjs test/v07.test.mjs test/v08.test.mjs test/v09.test.mjs test/v10.test.mjs test/v11.test.mjs" },
   "repository": { "type": "git", "url": "git+https://github.com/leonelmaken/kinyan.git" },
   "homepage": "https://github.com/leonelmaken/kinyan#readme",
   "bugs": { "url": "https://github.com/leonelmaken/kinyan/issues" },

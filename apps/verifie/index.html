@@ -124,7 +124,13 @@
   #smsZone .aide { font-size:13.5px; margin-top:-4px; }
   #smsZone ol { margin:0; padding-left:20px; font-size:14px; display:grid; gap:7px; }
   #smsZone code { font-size:12.5px; background:var(--paper); padding:2px 6px; border-radius:6px; overflow-wrap:anywhere; user-select:all; }
-  #smsMsg { font-weight:600; font-size:14.5px; }
+  #smsMsg, #cleMsg { font-weight:600; font-size:14.5px; }
+  #cleZone { margin:4px 18px 18px; padding:14px; border-radius:var(--r-field); background:var(--ticket); display:grid; gap:10px; }
+  #cleZone[hidden] { display:none; }
+  #cleZone h3 { margin:0; font-size:16px; }
+  #cleZone p { margin:0; font-size:14px; color:var(--ink-2); }
+  #cleZone code { font-size:13px; background:var(--paper); padding:4px 8px; border-radius:6px; overflow-wrap:anywhere; user-select:all; }
+  #cleZone .duo { display:flex; gap:8px; flex-wrap:wrap; }
   #relMsg { font-weight:600; font-size:15px; }
   #relMsg.ok { color:var(--ok); } #relMsg.ko { color:var(--no); }
   #checks { list-style:none; margin:0; padding:12px 14px; background:var(--ticket); border-radius:var(--r-field); display:grid; gap:9px; font-size:14px; color:var(--ink-2); }
@@ -239,6 +245,16 @@
         <li>Enregistre, puis demande à quelqu'un de t'envoyer 100 FCFA : l'ID de son SMS doit donner « Payé ».</li>
       </ol>
       <p class="aide" id="smsGarde" hidden>Ce jeton ne sera plus affiché. Si tu le perds, réactive : l'ancien cessera de marcher.</p>
+    </section>
+    <section id="cleZone" hidden>
+      <h3>Clé pour ton site (WooCommerce)</h3>
+      <p>Ton site vérifie les paiements avec cette clé, pas avec ton code boutique. Elle ne sert qu'à vérifier : si ton site est piraté, révoque-la, tes codes restent sûrs.</p>
+      <div class="duo">
+        <button type="button" class="go alt" id="cleGo">Créer une clé</button>
+        <button type="button" class="go alt" id="cleStop">Révoquer la clé</button>
+      </div>
+      <div id="cleMsg" role="status" aria-live="polite"></div>
+      <p id="cleVoir" hidden>Colle-la dans WooCommerce › Réglages › Paiements › Mobile Money : <code id="cleTexte"></code><br>Elle ne sera plus affichée. En créer une nouvelle révoque l'ancienne.</p>
     </section>
   </details>
 
@@ -435,6 +451,24 @@
     } catch (err) { msg.style.color = 'var(--no)'; msg.textContent = err.message; }
     go.disabled = false;
   });
+
+  // ---- Clé d'API pour un site marchand (espace boutique seulement)
+  if (MODE === 'releve' && BASE.startsWith('/api/b/')) $('cleZone').hidden = false;
+  const cle = async revoquer => {
+    const msg = $('cleMsg'); msg.style.color = ''; msg.textContent = revoquer ? 'Révocation…' : 'Création…'; $('cleVoir').hidden = true;
+    try {
+      if (!$('codeGerant').value) throw new Error("Tape d'abord ton code gérant, plus haut.");
+      const http = await fetch(BASE + '/cle', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: $('codeGerant').value, revoquer }) });
+      const r = await http.json();
+      if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
+      msg.style.color = 'var(--ok)';
+      if (revoquer) { msg.textContent = 'Clé révoquée : ton site ne peut plus vérifier tant que tu n\'en crées pas une nouvelle.'; return; }
+      msg.textContent = 'Clé créée.'; $('cleTexte').textContent = r.cle; $('cleVoir').hidden = false;
+    } catch (err) { msg.style.color = 'var(--no)'; msg.textContent = err.message; }
+  };
+  $('cleGo').addEventListener('click', () => cle(false));
+  $('cleStop').addEventListener('click', () => cle(true));
 
   // Liste des contrôles faits sur le document
   const montrer = controles => {

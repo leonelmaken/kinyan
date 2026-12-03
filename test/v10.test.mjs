@@ -63,3 +63,12 @@ test('code de connexion MTN (même expéditeur) : jamais pris pour un paiement',
   const r = parseSmsPaiement({ from: 'MobileMoney', text: "<#> Y'ello. Entrez le code suivant:0000 pour completer votre login. Soyez prudent. NE PARTAGEZ PAS ce code." });
   assert.equal(r.ok, false);
 });
+
+test('payeur : seuls les 4 derniers chiffres du numéro qui a payé sont gardés', () => {
+  const m = parseSmsPaiement({ from: 'MobileMoney', text: "Vous avez recu 100 XAF de CLIENT TEST (237600001234) sur votre compte mobile money. Votre nouveau solde: 1178 XAF. Financial Transaction Id: 20049699050." });
+  assert.equal(m.payeur4, '1234');
+  const o = parseSmsPaiement({ from: 'OrangeMoney', text: 'Vous avez recu un transfert de 5000 FCFA du 699005678 CLIENT TEST. ID transaction: CI261203.1530.A12345. Nouveau solde: 9500 FCFA.' });
+  assert.equal(o.payeur4, '5678');
+  const e = parseSmsPaiement({ from: 'MobileMoney', text: 'Vous avez envoye 2 000 FCFA a AMI TEST (237600000001). Nouveau solde 1 182 FCFA. Transaction Id: 20048078409.' });
+  assert.equal(e.payeur4, null);                        // argent sorti : pas de payeur
+});

@@ -76,13 +76,13 @@ export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 
   return {
     async check({ reference, expectedAmount, currency = 'XAF', cashier = null }) {
       const ref = clean(reference);
-      if (ref.length < 4) return no('Référence vide ou trop courte. Demande au client la référence de son reçu.');
+      if (ref.length < 4) return no('Référence vide ou trop courte. Demande au client la référence de son reçu.', { statut: 'REF_INVALIDE' });
       let expected;
-      try { expected = money(String(expectedAmount), currency); } catch { return no('Montant attendu invalide.'); }
+      try { expected = money(String(expectedAmount), currency); } catch { return no('Montant attendu invalide.', { statut: 'MONTANT_INVALIDE' }); }
 
       const key = keyOf(provider.canonical ? provider.canonical(ref) : ref);   // « TRANSFER-123 » et « #123 » : un seul reçu
       const already = await store.get(key);
-      if (already) return no(`Cette référence a déjà servi le ${quand(already.at)}. Un même reçu ne paie qu'une fois.`, { deja: already });
+      if (already) return no(`Cette référence a déjà servi le ${quand(already.at)}. Un même reçu ne paie qu'une fois.`, { statut: 'DEJA_UTILISE', deja: already });
 
       let t;
       try { t = await provider.lookup(ref); }
@@ -103,17 +103,17 @@ export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 
         return { verdict: VERDICTS.ATTENDRE, statut: 'EN_ATTENTE', attenteMinutes: minutes,
           raison: `Le client n'a pas encore validé avec son code (depuis ${minutes} min). Attends la confirmation, puis vérifie à nouveau.` };
       }
-      if (!t.amount) return no('Le service ne donne pas le montant : vérification impossible.');
-      if (t.amount.currency !== expected.currency) return no(`Devise différente : reçu ${format(t.amount)}, attendu ${format(expected)}.`);
-      if (t.amount.minor < expected.minor) return no(`Montant insuffisant : reçu ${format(t.amount)}, attendu ${format(expected)}.`, { recu: toDecimal(t.amount) });
+      if (!t.amount) return no('Le service ne donne pas le montant : vérification impossible.', { statut: 'MONTANT_INCONNU' });
+      if (t.amount.currency !== expected.currency) return no(`Devise différente : reçu ${format(t.amount)}, attendu ${format(expected)}.`, { statut: 'DEVISE' });
+      if (t.amount.minor < expected.minor) return no(`Montant insuffisant : reçu ${format(t.amount)}, attendu ${format(expected)}.`, { statut: 'MONTANT_INSUFFISANT', recu: toDecimal(t.amount) });
 
       const when = Date.parse(t.completedAt || t.createdAt || '');
       if (Number.isFinite(when) && now() - when > maxAgeHours * 3600_000)
-        return no(`Paiement trop ancien (${jour(when)}). Un vieux reçu peut être réutilisé : demande un nouveau paiement.`);
+        return no(`Paiement trop ancien (${jour(when)}). Un vieux reçu peut être réutilisé : demande un nouveau paiement.`, { statut: 'TROP_ANCIEN' });
 
       // Dernière barrière : on « consomme » la référence. Si une autre caisse l'a prise entre-temps, on refuse.
       const info = { at: new Date(now()).toISOString(), montant: toDecimal(t.amount), devise: t.amount.currency, caisse: cashier };
-      if (!(await store.claim(key, info))) return no('Cette référence vient juste d\'être utilisée à une autre caisse.');
+      if (!(await store.claim(key, info))) return no('Cette référence vient juste d\'être utilisée à une autre caisse.', { statut: 'DEJA_UTILISE' });
       const plus = t.amount.minor > expected.minor ? ` (le client a payé ${format(t.amount)}, plus que prévu)` : '';
       const ok = { verdict: VERDICTS.LIVRER, statut: 'PAYE', raison: `Argent bien reçu sur ton compte : ${format(t.amount)}${plus}.`, recu: toDecimal(t.amount) };
       // Succès tardif : on avait dit « ne livre pas » (attente trop longue, expiré…) et l'argent est arrivé ensuite.

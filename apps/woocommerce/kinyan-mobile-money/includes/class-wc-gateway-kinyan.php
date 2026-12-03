@@ -6,7 +6,12 @@
  *   LIVRER        → order paid (Processing), automatically.
  *   ATTENDRE      → order On hold; re-checked every 5 minutes for 1 hour, then every hour, then cancelled
  *                   (stock restored) after the delay chosen by the merchant.
- *   NE_PAS_LIVRER → the order is not confirmed and the customer sees why (wrong amount, ID already used…).
+ *   NE_PAS_LIVRER → the order is not confirmed. The customer sees one neutral message, whatever the reason:
+ *                   telling a stranger "amount too low" or "already used" would reveal that the ID exists.
+ *                   The exact reason goes into the order note, for the merchant.
+ *
+ * The customer also gives the last 4 digits of the number they paid from. Kinyan compares them with the
+ * merchant's SMS: a guessed or stolen ID is refused without being used up.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -79,9 +84,10 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 				'description' => __( 'For example https://verifie.leonelmaken.com/b/abcdefgh23. Create your space for free on verifie.leonelmaken.com.', 'kinyan-mobile-money' ),
 			),
 			'code'        => array(
-				'title'       => __( 'Store code', 'kinyan-mobile-money' ),
+				'title'       => __( 'API key', 'kinyan-mobile-money' ),
 				'type'        => 'password',
-				'description' => __( 'The cashier code of your space (not the manager code). It stays on your server and is never shown to customers.', 'kinyan-mobile-money' ),
+				'description' => __( 'Create it in your Kinyan space, under "Key for your site". It can only verify payments: if this site is ever hacked, revoke it there and your codes stay safe. It is never shown to customers.', 'kinyan-mobile-money' ),
+				'placeholder' => 'kny_…',
 			),
 			'annuler'     => array(
 				'title'             => __( 'Cancel unpaid orders after (hours)', 'kinyan-mobile-money' ),
@@ -93,7 +99,7 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 		);
 	}
 
-	/** After saving: validate the link and test the connection with the store code. */
+	/** After saving: validate the link and test the connection with the API key. */
 	public function process_admin_options() {
 		$saved = parent::process_admin_options();
 		$this->init_settings();
@@ -109,11 +115,14 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 			return $saved;
 		}
 		if ( '' !== $this->get_option( 'code' ) ) {
+			if ( 0 !== strpos( $this->get_option( 'code' ), 'kny_' ) ) {
+				WC_Admin_Settings::add_message( __( 'You are using the store code. Prefer an API key (kny_…), created in your Kinyan space: it can only verify and can be revoked.', 'kinyan-mobile-money' ) );
+			}
 			$r = self::client()->verify( 'KINYANTEST01', '1', 'XAF', 'test-woocommerce' );
 			if ( 200 === $r['http'] ) {
 				WC_Admin_Settings::add_message( __( 'Connection to Kinyan OK.', 'kinyan-mobile-money' ) );
 			} elseif ( 401 === $r['http'] ) {
-				WC_Admin_Settings::add_error( __( 'Kinyan refused the store code. Check the cashier code of your space.', 'kinyan-mobile-money' ) );
+				WC_Admin_Settings::add_error( __( 'Kinyan refused the API key. Check it, or create a new one in your Kinyan space.', 'kinyan-mobile-money' ) );
 			} elseif ( 404 === $r['http'] ) {
 				WC_Admin_Settings::add_error( __( 'Kinyan space not found. Check the link.', 'kinyan-mobile-money' ) );
 			} else {
@@ -178,10 +187,23 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 		}
 		echo '<p class="form-row form-row-wide"><label for="kinyan_reference">' . esc_html__( 'Transaction ID (in your confirmation SMS)', 'kinyan-mobile-money' ) . ' <span class="required">*</span></label>';
 		echo '<input id="kinyan_reference" name="kinyan_reference" type="text" class="input-text" autocomplete="off" maxlength="40" placeholder="20014285682"></p>';
+		echo '<p class="form-row form-row-wide"><label for="kinyan_payer">' . esc_html__( 'Last 4 digits of the number you paid from', 'kinyan-mobile-money' ) . ' <span class="required">*</span></label>';
+		echo '<input id="kinyan_payer" name="kinyan_payer" type="text" class="input-text" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="1234"></p>';
+	}
+
+	/** One message for every refusal: the customer must not learn whether an ID exists or how much it was. */
+	public static function neutral_refusal() {
+		return __( 'This payment could not be matched to your order. Check the transaction ID, the last 4 digits of your number and the amount sent. If you have paid, contact the store.', 'kinyan-mobile-money' );
 	}
 
 	public static function clean( $ref ) {
 		return strtoupper( preg_replace( '/[^A-Za-z0-9.\-]/', '', (string) $ref ) );
+	}
+
+	private static function posted_payer() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- the checkout nonce is verified by WooCommerce.
+		$v = isset( $_POST['kinyan_payer'] ) ? preg_replace( '/\D/', '', sanitize_text_field( wp_unslash( $_POST['kinyan_payer'] ) ) ) : '';
+		return substr( $v, -4 );
 	}
 
 	private static function posted_reference() {
@@ -192,6 +214,10 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 	public function validate_fields() {
 		if ( strlen( self::posted_reference() ) < 6 ) {
 			wc_add_notice( __( 'Paste the transaction ID from your payment SMS (at least 6 characters).', 'kinyan-mobile-money' ), 'error' );
+			return false;
+		}
+		if ( 4 !== strlen( self::posted_payer() ) ) {
+			wc_add_notice( __( 'Enter the last 4 digits of the phone number you paid from.', 'kinyan-mobile-money' ), 'error' );
 			return false;
 		}
 		return true;
@@ -227,31 +253,36 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 	public function process_payment( $order_id ) {
 		$order = wc_get_order( $order_id );
 		$ref   = self::posted_reference();
+		$payer = self::posted_payer();
 		if ( self::too_many_refusals() ) {
 			wc_add_notice( __( 'Too many wrong transaction IDs. Please wait an hour or contact the store.', 'kinyan-mobile-money' ), 'error' );
 			return array( 'result' => 'failure' );
 		}
-		if ( strlen( $ref ) < 6 ) {
-			wc_add_notice( __( 'Transaction ID missing.', 'kinyan-mobile-money' ), 'error' );
+		if ( strlen( $ref ) < 6 || 4 !== strlen( $payer ) ) {
+			wc_add_notice( __( 'Transaction ID or payer digits missing.', 'kinyan-mobile-money' ), 'error' );
 			return array( 'result' => 'failure' );
 		}
 		if ( self::already_used( $ref, $order_id ) ) {
 			self::count_refusal();
-			wc_add_notice( __( 'This transaction ID has already been used for another order.', 'kinyan-mobile-money' ), 'error' );
+			/* translators: %s: transaction ID */
+			$order->add_order_note( sprintf( __( 'Kinyan: ID %s refused, already used for another order of this store.', 'kinyan-mobile-money' ), $ref ) );
+			wc_add_notice( self::neutral_refusal(), 'error' );
 			return array( 'result' => 'failure' );
 		}
 		$order->update_meta_data( '_kinyan_reference', $ref );
+		$order->update_meta_data( '_kinyan_payer4', $payer );
 		$order->save();
 
-		$r = self::client()->verify( $ref, self::amount( $order->get_total() ), $order->get_currency(), 'woo-' . $order->get_order_number() );
+		$r = self::client()->verify( $ref, self::amount( $order->get_total() ), $order->get_currency(), 'woo-' . $order->get_order_number(), $payer );
 		/* translators: 1: Kinyan verdict, 2: reason, 3: transaction ID */
 		$order->add_order_note( sprintf( __( 'Kinyan: %1$s — %2$s (ID %3$s)', 'kinyan-mobile-money' ), $r['verdict'], $r['raison'], $ref ) );
 
 		if ( 'NE_PAS_LIVRER' === $r['verdict'] ) {
 			self::count_refusal();
 			$order->delete_meta_data( '_kinyan_reference' );
+			$order->delete_meta_data( '_kinyan_payer4' );
 			$order->save();
-			wc_add_notice( $r['raison'] ? $r['raison'] : __( 'Payment not valid.', 'kinyan-mobile-money' ), 'error' );
+			wc_add_notice( self::neutral_refusal(), 'error' );
 			return array( 'result' => 'failure' );
 		}
 
@@ -288,7 +319,7 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 		if ( '' === $ref ) {
 			return;
 		}
-		$r = self::client()->verify( $ref, self::amount( $order->get_total() ), $order->get_currency(), 'woo-' . $order->get_order_number() );
+		$r = self::client()->verify( $ref, self::amount( $order->get_total() ), $order->get_currency(), 'woo-' . $order->get_order_number(), (string) $order->get_meta( '_kinyan_payer4' ) );
 		if ( 'LIVRER' === $r['verdict'] ) {
 			/* translators: %s: reason given by Kinyan */
 			$order->add_order_note( sprintf( __( 'Kinyan: payment confirmed — %s', 'kinyan-mobile-money' ), $r['raison'] ) );

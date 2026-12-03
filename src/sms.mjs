@@ -17,6 +17,8 @@ const RECU = /(vous\s+avez\s+re[cç]u|re[cç]u\s+de|avez\s+re[cç]u|you\s+have\s
 const ENVOYE = /(vous\s+avez\s+(?:envoy[ée]|transf[ée]r[ée]|pay[ée]|retir[ée])|transfert\s+de\s+[\d\s.,]+\s*(?:f\s?cfa|fcfa|xaf)\s+(?:vers|[àa])|retrait|you\s+have\s+(?:sent|paid|withdrawn)|paiement\s+(?:de|effectu))/i;
 const MONTANT = /(\d[\d\s.,  ]*)\s*(f\s?cfa|fcfa|xaf)/gi;
 // ID : « ID de transaction : 20014285682 », « Transaction Id: 20014285682 », « Ref: MP231203.1530.A12345 »
+// Numéro du payeur (Cameroun : 9 chiffres commençant par 6, avec ou sans 237). On n'en garde que les 4 derniers chiffres.
+const TEL = /(?<![\d])(?:\+?237)?(6\d{8})(?!\d)/;
 const ID = /(?:financial\s+transaction\s+id|id\s*(?:de\s*)?(?:la\s*)?transaction|transaction\s*id|id\s*transaction|txn\s*id|r[ée]f(?:[ée]rence)?|trans\.?\s*id|\bid)\s*[:#.]?\s*([A-Z0-9][A-Z0-9.\-]{5,29})/i;
 
 // Alerte bancaire UBA (vraie forme observée) :
@@ -59,5 +61,7 @@ export function parseSmsPaiement({ from, text, receivedStamp } = {}) {
   if (amount.minor <= 0n) return { ok: false, raison: 'montant nul' };
   const ms = Number(receivedStamp);
   const at = new Date(Number.isFinite(ms) && ms > 1e12 ? ms : Date.now()).toISOString();
-  return { ok: true, operateur: op.operateur, sens: r ? 'recu' : 'envoye', amount, transactionId, at };
+  // Payeur : le premier numéro après « reçu … de ». Il sert à vérifier que le client qui colle l'ID est bien celui qui a payé.
+  const tel = r ? TEL.exec(t.slice(ancre)) : null;
+  return { ok: true, operateur: op.operateur, sens: r ? 'recu' : 'envoye', amount, transactionId, at, payeur4: tel ? tel[1].slice(-4) : null };
 }

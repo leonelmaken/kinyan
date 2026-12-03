@@ -23,7 +23,7 @@
     <thead><tr><th>Donnée</th><th>Pourquoi</th><th>Combien de temps</th></tr></thead>
     <tbody>
       <tr><td>Ta boutique : son nom et l'empreinte de tes deux codes (jamais les codes eux-mêmes). Ni e-mail, ni téléphone</td><td>Ouvrir ton espace à toi seul</td><td>Tant que l'espace existe</td></tr>
-      <tr><td>Lignes de relevé importées : ID de transaction, date, montant, devise, sens (reçu ou envoyé), type d'opération</td><td>Savoir si un paiement est bien arrivé sur le compte du commerçant</td><td>90 jours</td></tr>
+      <tr><td>Lignes de relevé importées : ID de transaction, date, montant, devise, sens (reçu ou envoyé), type d'opération ; 4 derniers chiffres du numéro du payeur (SMS seulement)</td><td>Savoir si un paiement est bien arrivé sur le compte du commerçant</td><td>90 jours</td></tr>
       <tr><td>Références déjà utilisées : référence, date, montant, nom de caisse s'il est saisi</td><td>Empêcher qu'un même reçu serve deux fois</td><td>13 mois</td></tr>
       <tr><td>Notes de suivi : « refusé à telle heure », « en attente depuis »</td><td>Prévenir si un paiement refusé arrive finalement</td><td>13 mois</td></tr>
       <tr><td>Notifications des services de paiement (identifiant de l'événement)</td><td>Bloquer une notification rejouée</td><td>90 jours</td></tr>
@@ -37,7 +37,7 @@
   <ul>
     <li>Les noms et numéros de téléphone qui figurent sur un relevé. Pour un relevé PDF, ils sont retirés sur ton téléphone avant tout envoi. Pour un fichier CSV, ils sont lus puis ignorés.</li>
     <li>Le fichier du relevé lui-même.</li>
-    <li>Le texte des SMS transmis en temps réel : Kinyan n'en garde que l'ID, le montant et le sens (reçu ou envoyé), comme une ligne de relevé.</li>
+    <li>Le texte des SMS transmis en temps réel : Kinyan n'en garde que l'ID, le montant, le sens (reçu ou envoyé) et, pour un argent reçu, les 4 derniers chiffres du numéro qui a payé. Ces 4 chiffres servent à vérifier que le client qui présente l'ID est bien celui qui a payé ; le nom et le numéro entier ne sont jamais gardés.</li>
     <li>Les enregistrements de voix : la dictée est transcrite puis oubliée.</li>
     <li>Ton adresse IP en clair : elle sert quelques minutes, en mémoire, à bloquer les essais en rafale. Après un code faux, seule une empreinte non réversible est gardée 24 heures, pour bloquer celui qui essaie de deviner.</li>
     <li>Tes codes : le code boutique reste dans ton navigateur le temps de la session ; côté serveur, les codes sont des secrets que personne ne peut relire.</li>

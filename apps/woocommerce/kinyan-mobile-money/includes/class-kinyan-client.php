@@ -1,6 +1,7 @@
 <?php
 /**
- * Talks to a shop's Kinyan space. The store code never leaves the WordPress server.
+ * Talks to a shop's Kinyan space. The API key never leaves the WordPress server.
+ * An API key (kny_…) can only verify payments and the merchant can revoke it; the older store code still works.
  * Rule: on outage, timeout or unreadable answer, the verdict is ATTENDRE (wait), never LIVRER (paid).
  */
 
@@ -15,7 +16,7 @@ class Kinyan_Client {
 
 	/**
 	 * @param string $space_link Space link, e.g. https://verifie.leonelmaken.com/b/abcdefgh23
-	 * @param string $code       Store (cashier) code.
+	 * @param string $code       API key (kny_…) or, for older setups, the store (cashier) code.
 	 */
 	public function __construct( $space_link, $code ) {
 		$this->base = self::api_from_link( $space_link );
@@ -43,21 +44,28 @@ class Kinyan_Client {
 	/**
 	 * @return array{verdict:string, raison:string, statut:string, http:int}
 	 */
-	public function verify( $reference, $amount, $currency, $cashier ) {
+	public function verify( $reference, $amount, $currency, $cashier, $payer = '' ) {
 		if ( ! $this->ready() ) {
-			return array( 'verdict' => 'ATTENDRE', 'raison' => __( 'Kinyan is not configured (space link or store code).', 'kinyan-mobile-money' ), 'statut' => '', 'http' => 0 );
+			return array( 'verdict' => 'ATTENDRE', 'raison' => __( 'Kinyan is not configured (space link or API key).', 'kinyan-mobile-money' ), 'statut' => '', 'http' => 0 );
+		}
+		$headers = array( 'content-type' => 'application/json' );
+		$body    = array(
+			'reference' => (string) $reference,
+			'montant'   => (string) $amount,
+			'devise'    => (string) $currency,
+			'caisse'    => (string) $cashier,
+			'payeur'    => (string) $payer,
+		);
+		if ( 0 === strpos( $this->code, 'kny_' ) ) {
+			$headers['authorization'] = 'Bearer ' . $this->code;
+		} else {
+			$body['code'] = $this->code;
 		}
 		$response = wp_remote_post( $this->base . '/verifier', array(
 			'timeout'     => 15,
 			'redirection' => 0,
-			'headers'     => array( 'content-type' => 'application/json' ),
-			'body'        => wp_json_encode( array(
-				'reference' => (string) $reference,
-				'montant'   => (string) $amount,
-				'devise'    => (string) $currency,
-				'code'      => $this->code,
-				'caisse'    => (string) $cashier,
-			) ),
+			'headers'     => $headers,
+			'body'        => wp_json_encode( $body ),
 		) );
 		if ( is_wp_error( $response ) ) {
 			return array( 'verdict' => 'ATTENDRE', 'raison' => __( 'Kinyan cannot be reached right now: it will be checked again in a few minutes.', 'kinyan-mobile-money' ), 'statut' => '', 'http' => 0 );
@@ -69,7 +77,7 @@ class Kinyan_Client {
 			return array( 'verdict' => 'ATTENDRE', 'raison' => sprintf( __( 'Unreadable answer from Kinyan (HTTP %d).', 'kinyan-mobile-money' ), $http ), 'statut' => '', 'http' => $http );
 		}
 		$verdict = in_array( $body['verdict'], array( 'LIVRER', 'ATTENDRE', 'NE_PAS_LIVRER' ), true ) ? $body['verdict'] : 'ATTENDRE';
-		// A "paid" answer is trusted only with HTTP 200. A wrong store code (401) or a locked space (423) is not a payment refusal.
+		// A "paid" answer is trusted only with HTTP 200. A wrong key (401) or a locked space (423) is not a payment refusal.
 		if ( 200 !== $http ) {
 			$verdict = 'ATTENDRE';
 		}

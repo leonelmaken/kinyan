@@ -4,11 +4,12 @@
 //   GET  /                               démo publique + inscription d'une boutique
 //   POST /api/inscription                { nom, codeGerant, codeBoutique, accepte } -> { lien }
 //   GET  /b/<id>                         page de caisse de la boutique
-//   POST /api/b/<id>/verifier            { reference, montant, devise, code } -> { verdict, raison, ... }
+//   POST /api/b/<id>/verifier            { reference, montant, devise, code | Authorization: Bearer kny_…, payeur? } -> { verdict, statut, raison, ... }
 //   POST /api/b/<id>/releve              import d'un relevé (code gérant)
 //   POST /api/b/<id>/releve/apprendre    l'IA propose les colonnes d'un relevé inconnu (code gérant)
 //   POST /api/b/<id>/voix                le caissier dicte l'ID (code boutique)
 //   POST /api/b/<id>/sms/activer         le gérant active le temps réel par SMS (renvoie le jeton de l'appli)
+//   POST /api/b/<id>/cle                 le gérant crée (ou révoque) la clé d'API d'un site marchand : elle ne sert QU'À vérifier
 //   POST /api/b/<id>/sms                 SMS transmis par le téléphone du commerçant (Authorization: Bearer <jeton>)
 //   POST /api/verifier · /api/voix       démo (et mode historique d'un seul commerçant, FOURNISSEUR)
 //   POST /webhooks/notchpay|camerpay     notifications (mode historique)
@@ -55,6 +56,10 @@ const AJOUTS = [
   "ALTER TABLE kinyan_marchands ADD COLUMN h_sms TEXT",
   "ALTER TABLE kinyan_marchands ADD COLUMN plafond_sms INTEGER NOT NULL DEFAULT 50000",
   "ALTER TABLE kinyan_lignes ADD COLUMN source TEXT NOT NULL DEFAULT 'releve'",
+  // 4 derniers chiffres du numéro qui a payé (lu dans le SMS) : jamais le numéro entier.
+  "ALTER TABLE kinyan_lignes ADD COLUMN payeur4 TEXT",
+  // Empreinte de la clé d'API d'un site marchand (WooCommerce…).
+  "ALTER TABLE kinyan_marchands ADD COLUMN h_api TEXT",
 ];
 
 let ready = null;                                  // schéma créé une fois par isolat
@@ -145,7 +150,7 @@ async function espaceBoutique(env, q, id) {
   if (!/^[a-z2-9]{10}$/.test(id)) return null;
   const m = (await q("SELECT * FROM kinyan_marchands WHERE id = ?1 AND statut = 'actif'", [id])).rows[0];
   if (!m || !env.KINYAN_PEPPER) return null;
-  return { id, nom: m.nom, mode: 'releve', base: `/api/b/${id}`, prefixe: `${id}:`, sel: m.sel, hSms: m.h_sms || null, plafondSms: Number(m.plafond_sms ?? 50000),
+  return { id, nom: m.nom, mode: 'releve', base: `/api/b/${id}`, prefixe: `${id}:`, sel: m.sel, hSms: m.h_sms || null, hApi: m.h_api || null, plafondSms: Number(m.plafond_sms ?? 50000),
     code: async (role, c) => sameSecret(await empreinte(env.KINYAN_PEPPER, m.sel, role, String(c || '')), role === 'gerant' ? m.h_gerant : m.h_boutique) };
 }
 const fenetre = () => { const d = new Date(); d.setUTCMinutes(Math.floor(d.getUTCMinutes() / 15) * 15, 0, 0); return d.toISOString(); };
@@ -179,6 +184,14 @@ async function exiger(q, env, request, esp, role, code, enVerdict = false) {
   return null;
 }
 
+// Clé d'API d'un site marchand : ne sert qu'à /verifier. Une clé fausse compte comme un code faux.
+async function exigerCle(q, env, request, esp, cle) {
+  const err = (s, m) => json(s, { verdict: 'NE_PAS_LIVRER', statut: 'CLE_REFUSEE', raison: m });
+  if (await verrouille(q, env, request, esp)) return err(423, 'Trop de clés fausses : accès bloqué 15 minutes.');
+  if (!esp.hApi || !sameSecret(await empreinte(env.KINYAN_PEPPER, esp.sel, 'api', cle), esp.hApi)) { await echec(q, env, request, esp); return err(401, "Clé d'API incorrecte ou révoquée."); }
+  return null;
+}
+
 // Registre « déjà servi » et notes, séparés par boutique (préfixe de clé).
 function storeDe(store, esp) {
   if (!esp.prefixe) return store;
@@ -204,12 +217,20 @@ async function verifier(request, env, q, store, esp) {
   if (esp.id === RACINE && esp.mode !== 'demo' && !env.CODE_BOUTIQUE) return json(503, { verdict: 'ATTENDRE', raison: 'Outil pas encore configuré (code boutique manquant).' });
   const { v: b, trop, mauvais } = await lireJson(request, 20_000);
   if (trop || mauvais) return json(400, { verdict: 'NE_PAS_LIVRER', raison: 'Demande illisible.' });
-  const refus = await exiger(q, env, request, esp, 'boutique', b.code, true);
+  const cle = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const refus = cle.startsWith('kny_') ? await exigerCle(q, env, request, esp, cle) : await exiger(q, env, request, esp, 'boutique', b.code, true);
   if (refus) return refus;
-  // Paiement connu seulement par SMS (pas encore par le relevé) : « payé » seulement sous le plafond du commerçant.
-  if (esp.mode === 'releve' && esp.id !== RACINE && devise(b.devise) === 'XAF') {
-    const l = (await q('SELECT montant, sens, doublon, source FROM kinyan_lignes WHERE marchand = ?1 AND transaction_id = ?2', [esp.id, canonicalId(b.reference)])).rows[0];
-    if (l && l.source === 'sms' && l.sens === 'recu' && !l.doublon && Number(l.montant) > esp.plafondSms) {
+  if (esp.mode === 'releve' && esp.id !== RACINE) {
+    const l = (await q('SELECT montant, sens, doublon, source, payeur4 FROM kinyan_lignes WHERE marchand = ?1 AND transaction_id = ?2', [esp.id, canonicalId(b.reference)])).rows[0];
+    // Le client dit avec quel numéro il a payé : s'il ne correspond pas au SMS, ce n'est pas son paiement
+    // (ID deviné ou volé). On refuse SANS consommer l'ID : le vrai payeur peut encore l'utiliser.
+    const payeur = String(b.payeur ?? '').replace(/\D/g, '').slice(-4);
+    if (l && l.payeur4 && payeur && payeur !== l.payeur4) {
+      await count(q, 'verif_payeur_different');
+      return json(200, { verdict: 'NE_PAS_LIVRER', statut: 'PAYEUR_DIFFERENT', raison: "Le numéro du payeur ne correspond pas à ce paiement. Ne livre pas : demande au client l'ID de SON paiement." });
+    }
+    // Paiement connu seulement par SMS (pas encore par le relevé) : « payé » seulement sous le plafond du commerçant.
+    if (devise(b.devise) === 'XAF' && l && l.source === 'sms' && l.sens === 'recu' && !l.doublon && Number(l.montant) > esp.plafondSms) {
       await count(q, 'verif_ATTENDRE');
       return json(200, { verdict: 'ATTENDRE', statut: 'SMS_SEUL', raison: `Paiement vu par SMS seulement. Au-dessus de ${esp.plafondSms} FCFA, un SMS peut être imité : importe ton relevé pour confirmer, puis vérifie à nouveau.` });
     }
@@ -346,13 +367,28 @@ async function recevoirSms(request, env, q, esp) {
   const p = parseSmsPaiement({ from: b.from, text: b.text, receivedStamp: b.receivedStamp });
   if (!p.ok) { await count(q, 'sms_ignore'); return json(202, { pris: false, raison: p.raison }); }   // 2xx : l'appli ne renvoie pas
   // Le SMS est enregistré comme une ligne de relevé « source sms ». S'il contredit une ligne déjà connue : doublon.
-  await q(`INSERT INTO kinyan_lignes (marchand, transaction_id, at, montant, devise, sens, type, doublon, importe_le, source)
-    VALUES (?1, ?2, ?3, ?4, 'XAF', ?5, ?6, 0, ?7, 'sms')
-    ON CONFLICT (marchand, transaction_id) DO UPDATE SET
+  await q(`INSERT INTO kinyan_lignes (marchand, transaction_id, at, montant, devise, sens, type, doublon, importe_le, source, payeur4)
+    VALUES (?1, ?2, ?3, ?4, 'XAF', ?5, ?6, 0, ?7, 'sms', ?8)
+    ON CONFLICT (marchand, transaction_id) DO UPDATE SET payeur4 = COALESCE(kinyan_lignes.payeur4, excluded.payeur4),
       doublon = CASE WHEN kinyan_lignes.montant <> excluded.montant OR kinyan_lignes.sens <> excluded.sens THEN 1 ELSE kinyan_lignes.doublon END`,
-    [esp.id, p.transactionId, p.at, toDecimal(p.amount), p.sens, `SMS ${p.operateur}`, new Date().toISOString()]);
+    [esp.id, p.transactionId, p.at, toDecimal(p.amount), p.sens, `SMS ${p.operateur}`, new Date().toISOString(), p.payeur4 || null]);
   await count(q, 'sms_recu');
   return json(200, { pris: true, sens: p.sens, montant: toDecimal(p.amount), id: p.transactionId });
+}
+
+// Clé d'API : créée par le gérant pour un site marchand. En recréer une révoque l'ancienne.
+async function creerCle(request, env, q, esp) {
+  if (esp.id === RACINE) return json(404, { erreur: 'introuvable' });
+  if (tooMany('cle-' + ipOf(request), 5)) return json(429, { erreur: 'Trop d\'essais. Patiente une minute.' });
+  const { v: b, trop, mauvais } = await lireJson(request, 5_000);
+  if (trop || mauvais) return json(400, { erreur: 'Demande illisible.' });
+  const refus = await exiger(q, env, request, esp, 'gerant', b.code);
+  if (refus) return refus;
+  if (b.revoquer === true) { await q('UPDATE kinyan_marchands SET h_api = NULL WHERE id = ?1', [esp.id]); await count(q, 'cle_revoquee'); return json(200, { revoquee: true }); }
+  const cle = 'kny_' + aleatoire(40, 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789');
+  await q('UPDATE kinyan_marchands SET h_api = ?1 WHERE id = ?2', [await empreinte(env.KINYAN_PEPPER, esp.sel, 'api', cle), esp.id]);
+  await count(q, 'cle_creee');
+  return json(200, { cle });
 }
 
 // Inscription d'une boutique : aucun e-mail, aucun téléphone. Le lien et les codes sont les seules clés.
@@ -409,6 +445,7 @@ export default {
         if (action === '/voix') return voix(request, env, q, esp);
         if (action === '/sms') return recevoirSms(request, env, q, esp);
         if (action === '/sms/activer') return activerSms(request, env, q, esp);
+        if (action === '/cle') return creerCle(request, env, q, esp);
       }
       return json(404, { erreur: 'introuvable' });
     }

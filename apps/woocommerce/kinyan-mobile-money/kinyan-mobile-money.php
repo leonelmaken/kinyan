@@ -3,7 +3,7 @@
  * Plugin Name:       Kinyan Mobile Money
  * Plugin URI:        https://github.com/leonelmaken/kinyan
  * Description:       Verified MTN MoMo and Orange Money payments for WooCommerce. The customer pays from their phone and pastes the transaction ID from their SMS; the order is confirmed only once Kinyan sees the money on the merchant's account. Never on a screenshot.
- * Version:           0.2.0
+ * Version:           0.3.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Requires Plugins:  woocommerce
@@ -19,7 +19,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'KINYAN_MM_VERSION', '0.2.0' );
+define( 'KINYAN_MM_VERSION', '0.3.0' );
 define( 'KINYAN_MM_FILE', __FILE__ );
 
 // Compatible with High-Performance Order Storage and the block-based checkout.
@@ -77,7 +77,7 @@ add_action( 'admin_init', function () {
 	if ( ! function_exists( 'wp_add_privacy_policy_content' ) ) {
 		return;
 	}
-	$content = '<p>' . esc_html__( 'When you pay by Mobile Money, the transaction ID you enter, the order amount and the order number are sent to Kinyan (verifie.leonelmaken.com) to check that the payment reached our account. Your name, email address and phone number are not sent.', 'kinyan-mobile-money' ) . '</p>';
+	$content = '<p>' . esc_html__( 'When you pay by Mobile Money, the transaction ID you enter, the last 4 digits of the number you paid from, the order amount and the order number are sent to Kinyan (verifie.leonelmaken.com) to check that the payment reached our account and came from you. Your name, email address and full phone number are not sent.', 'kinyan-mobile-money' ) . '</p>';
 	wp_add_privacy_policy_content( 'Kinyan Mobile Money', wp_kses_post( $content ) );
 } );
 
