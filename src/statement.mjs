@@ -8,7 +8,7 @@
 // Limite honnête : un texte de relevé peut être modifié avant import. C'est pourquoi l'import demande un
 // code gérant distinct du code caisse, et pourquoi Kinyan refuse les débits et les doublons d'ID.
 import { money } from './money.mjs';
-import { canonicalId } from './statement-csv.mjs';
+import { canonicalId, parseAmount, toMoney } from './statement-csv.mjs';
 
 const MOIS = { 'janv': 1, 'jan': 1, 'févr': 2, 'fevr': 2, 'fév': 2, 'feb': 2, 'mars': 3, 'mar': 3, 'avr': 4, 'apr': 4, 'mai': 5, 'may': 5,
   'juin': 6, 'jun': 6, 'juil': 7, 'jul': 7, 'août': 8, 'aout': 8, 'aug': 8, 'sept': 9, 'sep': 9, 'oct': 10, 'nov': 11, 'déc': 12, 'dec': 12 };
@@ -37,11 +37,17 @@ export function parseMomoStatement(text, { currency = 'XAF', offset = '+01:00' }
     const brut = m[1].replace(/[   ]/g, '');
     const row = { transactionId: m[2], at: at.toISOString(), type, sens: brut.startsWith('+') ? 'recu' : 'envoye',
       amount: money(brut.slice(1), currency) };
+    // Colonnes après l'ID : frais, taxe, solde. Elles servent au contrôle de conformité (chaîne des soldes).
+    const apres = reste.slice(reste.indexOf(m[0]) + m[0].length).trim().split(/\s{2,}/).map(c => parseAmount(c.replace(/FCFA/i, '')));
+    const mm = a => { try { return a ? toMoney(a.value, currency) : null; } catch { return null; } };
+    if (apres.length >= 3) { row.frais = mm(apres[0]); row.taxe = mm(apres[1]); row.solde = mm(apres[2]); }
     if (seen.has(row.transactionId)) { seen.get(row.transactionId).doublon = true; row.doublon = true; }
     seen.set(row.transactionId, row);
     rows.push(row);
   }
-  return { rows, ignored };
+  const sd = /Solde\s+Disponible\s*:?\s*([\d \u00a0\u202f.,]+)\s*FCFA/i.exec(String(text));
+  const soldeDisponible = sd && parseAmount(sd[1]) ? toMoney(parseAmount(sd[1]).value, currency) : null;
+  return { rows, ignored, soldeDisponible };
 }
 
 // Côté navigateur : pdf.js donne des morceaux de texte avec leur position. On les regroupe en lignes

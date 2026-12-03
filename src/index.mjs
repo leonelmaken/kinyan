@@ -14,3 +14,4 @@ export { webhookGuard, memoryWebhookJournal } from './webhooks.mjs';
 export { httpClient } from './http.mjs';
 export { parseMomoStatement, statementProvider, linesFromPdfItems } from './statement.mjs';
 export { parseCsvStatement, parseAmount, canonicalId } from './statement-csv.mjs';
+export { recognizeStatement, chaineDesSoldes, PROFILS, STATUTS } from './recognize.mjs';

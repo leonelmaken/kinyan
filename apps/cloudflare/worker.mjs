@@ -14,7 +14,7 @@
 // Règle : hors mode démo, sans CODE_BOUTIQUE, le vérificateur refuse de répondre (il est sur Internet).
 import page from '../verifie/index.html';
 import { createVerifier, demoProvider, notchpayProvider, campayProvider, camerpayProvider, sqlStore, webhookGuard,
-  parseMomoStatement, parseCsvStatement, canonicalId, statementProvider, money, toDecimal } from '../../src/index.mjs';
+  recognizeStatement, canonicalId, statementProvider, money, toDecimal } from '../../src/index.mjs';
 
 const DEVISES = new Set(['XAF', 'XOF', 'EUR', 'USD', 'CAD', 'GBP']);
 
@@ -125,14 +125,16 @@ export default {
       if (!sameSecret(b.code, env.CODE_GERANT)) { await count(q, 'code_refuse'); return json(401, { erreur: 'Code gérant incorrect.' }); }
       const texte = String(b.texte || '');
       if (texte.length > 2_000_000) return json(413, { erreur: 'Relevé trop long : prends une période plus courte.' });
-      // PDF MoMo (déjà réduit dans le navigateur) ou CSV (Wise, PayPal, banque, Orange Money) : les noms ne sont jamais enregistrés.
-      let rows, ignored;
-      if (b.format === 'csv') {
-        const p = parseCsvStatement(texte, { defaultCurrency: DEVISES.has(String(b.devise || '').toUpperCase()) ? String(b.devise).toUpperCase() : 'XAF', offset: 60 });
-        if (!p.ok) return json(422, { erreur: p.erreur });
-        ({ rows, ignored } = p);
-      } else ({ rows, ignored } = parseMomoStatement(texte));
-      if (!rows.length) return json(422, { erreur: "Aucune transaction reconnue dans ce fichier. Envoie-moi un exemple pour que je l'ajoute." });
+      // Kinyan reconnaît seul le modèle, puis contrôle le document. Seul un document CONFORME est enregistré.
+      // Les noms ne sont jamais enregistrés (PDF : déjà retirés dans le navigateur ; CSV : non stockés).
+      const m = b.meta && typeof b.meta === 'object' ? b.meta : {};
+      const meta = { producer: String(m.producer ?? ''), creator: String(m.creator ?? ''), modDate: m.modDate ? String(m.modDate) : null,
+        eof: Number(m.eof) || 1, pages: Number(m.pages) || 0, textChars: Number(m.textChars) || texte.length };
+      const rec = recognizeStatement({ kind: b.format === 'csv' ? 'csv' : 'pdf', text: texte, meta,
+        defaultCurrency: DEVISES.has(String(b.devise || '').toUpperCase()) ? String(b.devise).toUpperCase() : 'XAF', offset: 60 });
+      const controles = rec.controles.map(({ nom, ok, detail }) => ({ nom, ok, detail }));
+      if (rec.statut !== 'CONFORME') { await count(q, 'releve_refuse'); return json(422, { statut: rec.statut, profil: rec.profil?.label, erreur: rec.raison, controles }); }
+      const rows = rec.rows, ignored = [];
       const now = new Date().toISOString();
       const ins = env.DB.prepare(`INSERT INTO kinyan_releve (transaction_id, at, montant, devise, sens, type, doublon, importe_le)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -141,7 +143,7 @@ export default {
       const res = await env.DB.batch(rows.map(r => ins.bind(r.transactionId, r.at, toDecimal(r.amount), r.amount.currency, r.sens, r.type, r.doublon ? 1 : 0, now)));
       await count(q, 'releve_importe');
       const dates = rows.map(r => r.at).sort();
-      return json(200, { lignes: rows.length, recus: rows.filter(r => r.sens === 'recu').length, ignorees: ignored.length,
+      return json(200, { statut: rec.statut, profil: rec.profil.label, controles, lignes: rows.length, recus: rows.filter(r => r.sens === 'recu').length, ignorees: ignored.length,
         ecritures: res.reduce((n, x) => n + (x.meta?.changes || 0), 0), du: dates[0], au: dates.at(-1) });
     }
 

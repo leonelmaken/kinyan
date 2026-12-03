@@ -55,7 +55,7 @@ export function parseAmount(raw) {
   return { neg, value: s };
 }
 
-function toMoney(value, currency) {
+export function toMoney(value, currency) {
   const exp = exponentOf(currency);
   let [i, f = ''] = value.split('.');
   f = f.replace(/0+$/, '');

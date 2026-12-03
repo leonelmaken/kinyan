@@ -98,6 +98,7 @@ Kinyan calcule et propose ; il ne déplace jamais l'argent lui-même.
 | `apps/verifie/` | Petite page web prête à l'emploi pour le commerçant (sur ta machine) |
 | `apps/cloudflare/` | La même page en ligne, gratuite, sur Cloudflare Workers + D1, avec webhooks et compteurs |
 | `src/statement.mjs` | Vérifier **sans agrégateur** : lit le relevé PDF MTN MoMo du commerçant (ID de transaction, montant, sens) |
+| `src/recognize.mjs` | Reconnaît seul le modèle de relevé et contrôle qu'il n'a pas été retouché (chaîne des soldes, en-tête, ordre des ID, fichier d'origine). Refuse les scans et les documents inconnus |
 | `src/statement-csv.mjs` | Relevés CSV : Wise, PayPal, banques, Orange Money. Colonnes reconnues par leur nom (anglais/français), toutes devises |
 | `crash-test/` | Simulateur de pannes : 10 scénarios, perte chiffrée, badge, mode CI |
 
