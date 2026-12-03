@@ -8,6 +8,8 @@
 //   POST /api/b/<id>/releve              import d'un relevé (code gérant)
 //   POST /api/b/<id>/releve/apprendre    l'IA propose les colonnes d'un relevé inconnu (code gérant)
 //   POST /api/b/<id>/voix                le caissier dicte l'ID (code boutique)
+//   POST /api/b/<id>/sms/activer         le gérant active le temps réel par SMS (renvoie le jeton de l'appli)
+//   POST /api/b/<id>/sms                 SMS transmis par le téléphone du commerçant (Authorization: Bearer <jeton>)
 //   POST /api/verifier · /api/voix       démo (et mode historique d'un seul commerçant, FOURNISSEUR)
 //   POST /webhooks/notchpay|camerpay     notifications (mode historique)
 //   GET  /api/stats                      compteurs pour l'admin (Authorization: Bearer <STATS_TOKEN>)
@@ -19,7 +21,7 @@
 // bloquent l'espace 15 min ; en cas de doute, jamais « payé ».
 import page from '../verifie/index.html';
 import { createVerifier, memoryStore, demoProvider, notchpayProvider, campayProvider, camerpayProvider, sqlStore, webhookGuard,
-  recognizeStatement, canonicalId, statementProvider, money, toDecimal, csvSignatures, proposeColonnes, transcrire, idDepuisVoix } from '../../src/index.mjs';
+  recognizeStatement, canonicalId, statementProvider, money, toDecimal, csvSignatures, proposeColonnes, transcrire, idDepuisVoix, parseSmsPaiement } from '../../src/index.mjs';
 
 const ROLES = ['id', 'date', 'time', 'amount', 'credit', 'debit', 'currency', 'status', 'direction'];
 // Plafonds quotidiens (tout le service) : l'offre gratuite Cloudflare donne 10 000 « neurons » d'IA par jour.
@@ -48,11 +50,18 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS kinyan_echecs (marchand TEXT NOT NULL, fenetre TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (marchand, fenetre))`,
 ];
 
+// Colonnes ajoutées après coup (une table existante ne les a pas encore) : ajoutées une fois, erreur ignorée.
+const AJOUTS = [
+  "ALTER TABLE kinyan_marchands ADD COLUMN h_sms TEXT",
+  "ALTER TABLE kinyan_marchands ADD COLUMN plafond_sms INTEGER NOT NULL DEFAULT 50000",
+  "ALTER TABLE kinyan_lignes ADD COLUMN source TEXT NOT NULL DEFAULT 'releve'",
+];
+
 let ready = null;                                  // schéma créé une fois par isolat
 function setup(env) {
   const q = (t, p = []) => env.DB.prepare(t).bind(...p).all().then(r => ({ rows: r.results, meta: r.meta }));
   const store = sqlStore({ dialect: 'sqlite', query: q });
-  ready ??= (async () => { await store.init(); for (const s of SCHEMA) await q(s); })().catch(e => { ready = null; throw e; });
+  ready ??= (async () => { await store.init(); for (const s of SCHEMA) await q(s); for (const a of AJOUTS) { try { await q(a); } catch { /* déjà là */ } } })().catch(e => { ready = null; throw e; });
   return { q, store };
 }
 
@@ -136,7 +145,7 @@ async function espaceBoutique(env, q, id) {
   if (!/^[a-z2-9]{10}$/.test(id)) return null;
   const m = (await q("SELECT * FROM kinyan_marchands WHERE id = ?1 AND statut = 'actif'", [id])).rows[0];
   if (!m || !env.KINYAN_PEPPER) return null;
-  return { id, nom: m.nom, mode: 'releve', base: `/api/b/${id}`, prefixe: `${id}:`,
+  return { id, nom: m.nom, mode: 'releve', base: `/api/b/${id}`, prefixe: `${id}:`, sel: m.sel, hSms: m.h_sms || null, plafondSms: Number(m.plafond_sms ?? 50000),
     code: async (role, c) => sameSecret(await empreinte(env.KINYAN_PEPPER, m.sel, role, String(c || '')), role === 'gerant' ? m.h_gerant : m.h_boutique) };
 }
 const fenetre = () => { const d = new Date(); d.setUTCMinutes(Math.floor(d.getUTCMinutes() / 15) * 15, 0, 0); return d.toISOString(); };
@@ -197,6 +206,14 @@ async function verifier(request, env, q, store, esp) {
   if (trop || mauvais) return json(400, { verdict: 'NE_PAS_LIVRER', raison: 'Demande illisible.' });
   const refus = await exiger(q, env, request, esp, 'boutique', b.code, true);
   if (refus) return refus;
+  // Paiement connu seulement par SMS (pas encore par le relevé) : « payé » seulement sous le plafond du commerçant.
+  if (esp.mode === 'releve' && esp.id !== RACINE && devise(b.devise) === 'XAF') {
+    const l = (await q('SELECT montant, sens, doublon, source FROM kinyan_lignes WHERE marchand = ?1 AND transaction_id = ?2', [esp.id, canonicalId(b.reference)])).rows[0];
+    if (l && l.source === 'sms' && l.sens === 'recu' && !l.doublon && Number(l.montant) > esp.plafondSms) {
+      await count(q, 'verif_ATTENDRE');
+      return json(200, { verdict: 'ATTENDRE', statut: 'SMS_SEUL', raison: `Paiement vu par SMS seulement. Au-dessus de ${esp.plafondSms} FCFA, un SMS peut être imité : importe ton relevé pour confirmer, puis vérifie à nouveau.` });
+    }
+  }
   // La démo n'enregistre rien : un visiteur ne peut pas « consommer » DEMO-OK-5000 pour les suivants.
   const registre = esp.mode === 'demo' ? memoryStore() : storeDe(store, esp);
   const v = createVerifier({ provider: provider(env, q, esp), store: registre, maxAgeHours: Number(env.AGE_MAX_HEURES || 72) });
@@ -257,7 +274,7 @@ async function importer(request, env, q, esp) {
   const limite = new Date(Date.now() - CONSERVATION.releveJours * 86400_000).toISOString();
   const ins = env.DB.prepare(`INSERT INTO kinyan_lignes (marchand, transaction_id, at, montant, devise, sens, type, doublon, importe_le)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-    ON CONFLICT (marchand, transaction_id) DO UPDATE SET importe_le = excluded.importe_le,
+    ON CONFLICT (marchand, transaction_id) DO UPDATE SET importe_le = excluded.importe_le, source = 'releve',
       doublon = CASE WHEN kinyan_lignes.montant <> excluded.montant OR kinyan_lignes.devise <> excluded.devise OR kinyan_lignes.sens <> excluded.sens
         THEN 1 ELSE kinyan_lignes.doublon | excluded.doublon END`);
   const aGarder = rows.filter(r => r.at >= limite).slice(0, 5000);
@@ -299,6 +316,43 @@ async function voix(request, env, q, esp) {
   await count(q, 'ia_voix');
   try { const texte = (await transcrire({ ai: env.AI, audioBase64: audio })).slice(0, 300); return json(200, { texte, id: idDepuisVoix(texte).slice(0, 40) }); }
   catch { return json(502, { erreur: "Je n'ai pas compris. Répète plus près du téléphone, ou tape l'ID." }); }
+}
+
+// ---------- Temps réel par SMS ----------
+// Le gérant active le service : Kinyan crée un jeton pour l'appli Android « SMS to URL Forwarder » (libre, MIT).
+async function activerSms(request, env, q, esp) {
+  if (esp.id === RACINE) return json(404, { erreur: 'introuvable' });
+  if (tooMany('sa-' + ipOf(request), 5)) return json(429, { erreur: 'Trop d\'essais. Patiente une minute.' });
+  const { v: b, trop, mauvais } = await lireJson(request, 5_000);
+  if (trop || mauvais) return json(400, { erreur: 'Demande illisible.' });
+  const refus = await exiger(q, env, request, esp, 'gerant', b.code);
+  if (refus) return refus;
+  const plafond = Math.max(0, Math.min(5_000_000, Math.floor(Number(String(b.plafond ?? 50000).replace(/\s/g, '')) || 0)));
+  const jeton = aleatoire(40, 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789');
+  await q('UPDATE kinyan_marchands SET h_sms = ?1, plafond_sms = ?2 WHERE id = ?3', [await empreinte(env.KINYAN_PEPPER, esp.sel, 'sms', jeton), plafond, esp.id]);
+  await count(q, 'sms_active');
+  const url = new URL(request.url);
+  return json(200, { plafond, url: `${url.origin}/api/b/${esp.id}/sms`, entetes: { Authorization: `Bearer ${jeton}` },
+    modele: '{"from":"%from%","text":"%text%","receivedStamp":"%receivedStamp%"}' });
+}
+
+async function recevoirSms(request, env, q, esp) {
+  if (esp.id === RACINE || !esp.hSms) return json(404, { erreur: 'SMS non activé pour cette boutique.' });
+  if (tooMany('sms-' + esp.id, 60)) return json(429, { erreur: 'Trop de SMS.' });
+  const jeton = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!jeton || !sameSecret(await empreinte(env.KINYAN_PEPPER, esp.sel, 'sms', jeton), esp.hSms)) { await count(q, 'sms_refuse'); return json(401, { erreur: 'Jeton incorrect.' }); }
+  const { v: b, trop, mauvais } = await lireJson(request, 10_000);
+  if (trop || mauvais) return json(400, { erreur: 'Demande illisible.' });
+  const p = parseSmsPaiement({ from: b.from, text: b.text, receivedStamp: b.receivedStamp });
+  if (!p.ok) { await count(q, 'sms_ignore'); return json(202, { pris: false, raison: p.raison }); }   // 2xx : l'appli ne renvoie pas
+  // Le SMS est enregistré comme une ligne de relevé « source sms ». S'il contredit une ligne déjà connue : doublon.
+  await q(`INSERT INTO kinyan_lignes (marchand, transaction_id, at, montant, devise, sens, type, doublon, importe_le, source)
+    VALUES (?1, ?2, ?3, ?4, 'XAF', ?5, ?6, 0, ?7, 'sms')
+    ON CONFLICT (marchand, transaction_id) DO UPDATE SET
+      doublon = CASE WHEN kinyan_lignes.montant <> excluded.montant OR kinyan_lignes.sens <> excluded.sens THEN 1 ELSE kinyan_lignes.doublon END`,
+    [esp.id, p.transactionId, p.at, toDecimal(p.amount), p.sens, `SMS ${p.operateur}`, new Date().toISOString()]);
+  await count(q, 'sms_recu');
+  return json(200, { pris: true, sens: p.sens, montant: toDecimal(p.amount), id: p.transactionId });
 }
 
 // Inscription d'une boutique : aucun e-mail, aucun téléphone. Le lien et les codes sont les seules clés.
@@ -353,6 +407,8 @@ export default {
         if (action === '/releve') return importer(request, env, q, esp);
         if (action === '/releve/apprendre') return apprendre(request, env, q, esp);
         if (action === '/voix') return voix(request, env, q, esp);
+        if (action === '/sms') return recevoirSms(request, env, q, esp);
+        if (action === '/sms/activer') return activerSms(request, env, q, esp);
       }
       return json(404, { erreur: 'introuvable' });
     }

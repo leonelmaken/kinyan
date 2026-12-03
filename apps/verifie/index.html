@@ -115,6 +115,16 @@
   .file input { position:absolute; opacity:0; width:1px; height:1px; }
   #pdfName { color:var(--ink-2); font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .go.alt { margin-top:0; background:var(--ink); box-shadow:0 3px 0 #050d1f; font-size:17px; padding:13px; }
+  #smsZone { margin:4px 18px 18px; padding:14px; border-radius:var(--r-field); background:var(--ticket); display:grid; gap:10px; }
+  #smsZone[hidden] { display:none; }
+  #smsZone h3 { margin:0; font-size:16px; }
+  #smsZone p { margin:0; font-size:14px; color:var(--ink-2); }
+  #smsZone label { font-size:14.5px; font-weight:600; color:var(--ink-2); display:grid; gap:6px; }
+  #smsZone input { font-size:18px; }
+  #smsZone .aide { font-size:13.5px; margin-top:-4px; }
+  #smsZone ol { margin:0; padding-left:20px; font-size:14px; display:grid; gap:7px; }
+  #smsZone code { font-size:12.5px; background:var(--paper); padding:2px 6px; border-radius:6px; overflow-wrap:anywhere; user-select:all; }
+  #smsMsg { font-weight:600; font-size:14.5px; }
   #relMsg { font-weight:600; font-size:15px; }
   #relMsg.ok { color:var(--ok); } #relMsg.ko { color:var(--no); }
   #checks { list-style:none; margin:0; padding:12px 14px; background:var(--ticket); border-radius:var(--r-field); display:grid; gap:9px; font-size:14px; color:var(--ink-2); }
@@ -211,7 +221,26 @@
         <button type="button" class="go alt" id="apOk" hidden>C'est juste, importer</button>
       </div>
     </form>
+    <section id="smsZone" hidden>
+      <h3>Temps réel par SMS</h3>
+      <p>Ton téléphone Android transmet à Kinyan les SMS « Vous avez reçu… » de MTN MoMo et d'Orange Money. Un paiement est alors vérifiable quelques secondes après, sans attendre le relevé.</p>
+      <label>Au-dessus de ce montant, attendre le relevé (FCFA)
+        <input id="smsPlafond" inputmode="numeric" value="50000"></label>
+      <p class="aide">Un SMS peut être imité. Sous ce montant, le SMS suffit ; au-dessus, Kinyan demande le relevé.</p>
+      <button type="button" class="go alt" id="smsGo">Activer le temps réel</button>
+      <div id="smsMsg" role="status" aria-live="polite"></div>
+      <ol id="smsEtapes" hidden>
+        <li>Sur le téléphone qui reçoit les SMS MoMo, installe l'appli libre <b>SMS to URL Forwarder</b> (F-Droid ou IzzyOnDroid).</li>
+        <li>Ajoute une règle. <b>Expéditeur</b> : <code>MobileMoney</code> (refais-le avec <code>OrangeMoney</code> pour Orange).</li>
+        <li><b>URL</b> : <code id="smsUrl"></code></li>
+        <li><b>Headers</b> : <code id="smsEntete"></code></li>
+        <li><b>Payload</b> : <code id="smsModele"></code></li>
+        <li>Enregistre, puis demande à quelqu'un de t'envoyer 100 FCFA : l'ID de son SMS doit donner « Payé ».</li>
+      </ol>
+      <p class="aide" id="smsGarde" hidden>Ce jeton ne sera plus affiché. Si tu le perds, réactive : l'ancien cessera de marcher.</p>
+    </section>
   </details>
+
   <details id="inscription" hidden>
     <summary>Crée l'espace de ta boutique (gratuit)</summary>
     <form id="insc" autocomplete="off">
@@ -382,6 +411,26 @@
       const a = document.createElement('a'); a.href = r.lien; a.textContent = lien;
       msg.append(`Espace « ${r.nom} » créé. Ton lien : `, a, '. Enregistre-le et note tes deux codes : sans eux, personne ne peut rouvrir ton espace, pas même nous.');
       $('insc').querySelectorAll('input').forEach(i => { if (i.type !== 'checkbox') i.value = ''; });
+    } catch (err) { msg.style.color = 'var(--no)'; msg.textContent = err.message; }
+    go.disabled = false;
+  });
+
+
+  // ---- Temps réel par SMS (espace boutique seulement)
+  if (MODE === 'releve' && BASE.startsWith('/api/b/')) $('smsZone').hidden = false;
+  $('smsGo').addEventListener('click', async () => {
+    const msg = $('smsMsg'), go = $('smsGo'); go.disabled = true; msg.style.color = ''; msg.textContent = 'Activation…';
+    try {
+      if (!$('codeGerant').value) throw new Error("Tape d'abord ton code gérant, plus haut.");
+      const http = await fetch(BASE + '/sms/activer', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: $('codeGerant').value, plafond: $('smsPlafond').value }) });
+      const r = await http.json();
+      if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
+      $('smsUrl').textContent = r.url;
+      $('smsEntete').textContent = JSON.stringify(r.entetes);
+      $('smsModele').textContent = r.modele;
+      $('smsEtapes').hidden = false; $('smsGarde').hidden = false;
+      msg.style.color = 'var(--ok)'; msg.textContent = `Activé. Plafond : ${Number(r.plafond).toLocaleString('fr-FR')} FCFA. Configure l'appli :`;
     } catch (err) { msg.style.color = 'var(--no)'; msg.textContent = err.message; }
     go.disabled = false;
   });

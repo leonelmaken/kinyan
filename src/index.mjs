@@ -16,3 +16,4 @@ export { parseMomoStatement, statementProvider, linesFromPdfItems } from './stat
 export { parseCsvStatement, parseAmount, canonicalId, csvSignatures, csvApercuAnonyme } from './statement-csv.mjs';
 export { recognizeStatement, chaineDesSoldes, PROFILS, STATUTS } from './recognize.mjs';
 export { proposeColonnes, idDepuisVoix, transcrire, MODELE_TEXTE, MODELES_TEXTE, MODELE_VOIX } from './ai.mjs';
+export { parseSmsPaiement } from './sms.mjs';
