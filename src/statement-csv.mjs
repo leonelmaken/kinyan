@@ -77,10 +77,16 @@ function parseDate(d, t, dayFirst, offsetMin) {
   return Number.isFinite(ms) && +mo >= 1 && +mo <= 12 && +da >= 1 && +da <= 31 ? new Date(ms).toISOString() : null;
 }
 
-function findHeader(rows) {
+// colonnes (facultatif) : un modèle appris, { id: 'Réf. opération', date: 'Date compta', credit: 'Crédit', … }.
+// Il remplace les noms connus pour les rôles qu'il précise.
+function findHeader(rows, colonnes = null) {
   for (let i = 0; i < Math.min(rows.length, 30); i++) {
     const cells = rows[i].map(norm);
-    const pick = k => { for (const a of COLS[k]) { const j = cells.indexOf(a); if (j > -1) return j; } return -1; };
+    const pick = k => {
+      if (colonnes && colonnes[k]) return cells.indexOf(norm(colonnes[k]));
+      if (colonnes && Object.keys(colonnes).length && ['amount', 'credit', 'debit'].includes(k) && (colonnes.amount || colonnes.credit)) return -1;
+      for (const a of COLS[k]) { const j = cells.indexOf(a); if (j > -1) return j; } return -1;
+    };
     const col = Object.fromEntries(Object.keys(COLS).map(k => [k, pick(k)]));
     if (col.id > -1 && col.date > -1 && (col.amount > -1 || col.credit > -1)) return { at: i, col, names: rows[i] };
   }
@@ -96,9 +102,9 @@ export function canonicalId(ref) {
 }
 
 // options : defaultCurrency (si le fichier n'a pas de colonne devise), offset (minutes, si pas de fuseau dans le fichier)
-export function parseCsvStatement(text, { defaultCurrency = 'XAF', offset = 0 } = {}) {
+export function parseCsvStatement(text, { defaultCurrency = 'XAF', offset = 0, colonnes = null } = {}) {
   const rows = splitCsv(String(text));
-  const h = findHeader(rows);
+  const h = findHeader(rows, colonnes);
   if (!h) return { ok: false, erreur: "Colonnes introuvables : il faut au moins un identifiant, une date et un montant.", rows: [], ignored: [] };
   const { col } = h;
   const data = rows.slice(h.at + 1);
@@ -139,4 +145,27 @@ export function parseCsvStatement(text, { defaultCurrency = 'XAF', offset = 0 } 
     out.push(row);
   }
   return { ok: true, format: h.names.join(' | ').slice(0, 120), rows: out, ignored };
+}
+
+// Signature d'un modèle CSV : la ligne d'en-tête normalisée. Sert à retrouver un modèle appris.
+export function csvSignatures(text) {
+  return splitCsv(String(text)).slice(0, 30).filter(r => r.length >= 3).map(r => r.map(norm).join('|'));
+}
+
+// Ce qu'on peut montrer à une IA sans rien dévoiler : l'en-tête, et pour 3 lignes le TYPE de chaque cellule.
+export function csvApercuAnonyme(text) {
+  const rows = splitCsv(String(text));
+  let at = rows.findIndex(r => r.length >= 3 && r.filter(c => /[a-z]/i.test(c)).length >= r.length / 2);
+  if (at < 0) at = 0;
+  const type = c => {
+    const v = String(c).trim();
+    if (!v) return 'VIDE';
+    if (/^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}([ T]\d{1,2}:\d{2}(:\d{2})?)?$/.test(v)) return 'DATE';
+    if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(v)) return 'HEURE';
+    if (/^[A-Z]{3}$/.test(v)) return /^(XAF|XOF|EUR|USD|CAD|GBP|FCFA|NGN|GHS|KES)$/.test(v) ? 'DEVISE' : 'CODE3';
+    if (parseAmount(v) && /^[-+(]?[\d\s.,\u00a0\u202f]+\)?-?$/.test(v)) return /^[-(]/.test(v) ? 'MONTANT_NEGATIF' : 'NOMBRE';
+    if (/^[A-Z0-9_-]{6,}$/i.test(v) && /\d/.test(v)) return 'IDENTIFIANT';
+    return 'TEXTE';
+  };
+  return { entete: rows[at] || [], types: rows.slice(at + 1, at + 4).map(r => r.map(type)) };
 }

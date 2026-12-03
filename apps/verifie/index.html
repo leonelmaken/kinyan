@@ -53,6 +53,16 @@
   select { font:inherit; font-size:16px; font-weight:700; color:var(--ink); background:var(--paper); border:0; border-radius:var(--r-field); padding:0 30px 0 12px;
            appearance:none; background-image:linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
            background-position:right 15px center, right 10px center; background-size:5px 5px; background-repeat:no-repeat; cursor:pointer; }
+  .mic { width:96px; border:0; border-radius:var(--r-field); background:var(--paper); color:var(--kola); cursor:pointer; display:grid; place-items:center; }
+  .mic:focus-visible { outline:2.5px solid var(--kola); outline-offset:2px; }
+  .mic.rec { background:var(--kola); color:#fff; animation:pulse 1s ease-in-out infinite; }
+  .voix { font-size:14px; color:var(--ink-2); min-height:0; }
+  .voix:empty { display:none; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 7px rgba(43,85,230,.18); } }
+  #apprendre { display:grid; gap:10px; padding:14px; border-radius:var(--r-field); background:var(--ticket); }
+  #apprendre[hidden] { display:none; }
+  #apprendre dl { margin:0; display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:14.5px; }
+  #apprendre dt { color:var(--ink-2); } #apprendre dd { margin:0; font-weight:700; }
   select:focus-visible { outline:2.5px solid var(--kola); outline-offset:2px; }
   #code { font-size:19px; }
   .go { margin-top:20px; width:100%; font:inherit; font-size:19px; font-weight:700; letter-spacing:.005em; padding:16px; border:0; border-radius:12px;
@@ -141,7 +151,9 @@
     <div class="scan" aria-hidden="true"></div>
     <div class="row">
       <label for="ref" id="refLabel">Référence du paiement</label>
-      <input id="ref" required minlength="4" maxlength="80" placeholder="MP261201.1530.A12345" autocapitalize="characters" spellcheck="false">
+      <div class="money"><input id="ref" required minlength="4" maxlength="80" placeholder="MP261201.1530.A12345" autocapitalize="characters" spellcheck="false">
+        <button type="button" class="mic" id="mic" aria-label="Dicter l'ID" title="Dicter l'ID"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+      <div id="voixMsg" class="voix" aria-live="polite"></div>
     </div>
     <div class="row">
       <label for="montant">Montant que tu attends</label>
@@ -177,6 +189,12 @@
       <button class="go alt" id="relGo">Importer le relevé</button>
       <div id="relMsg" role="status" aria-live="polite"></div>
       <ul id="checks" hidden></ul>
+      <div id="apprendre" hidden>
+        <p id="apMsg">Kinyan ne connaît pas encore ce relevé. L'IA peut proposer comment le lire : elle ne voit que les titres des colonnes, jamais tes montants ni les noms.</p>
+        <dl id="apListe"></dl>
+        <button type="button" class="go alt" id="apGo">Proposer avec l'IA</button>
+        <button type="button" class="go alt" id="apOk" hidden>C'est juste, importer</button>
+      </div>
     </form>
   </details>
 </main>
@@ -229,6 +247,94 @@
     }
     return L.sort((a, b) => b.y - a.y).map(l => l.parts.sort((a, b) => a.x - b.x).map(p => p.s).join('  ')).join('\n');
   };
+
+  // ---- Voix : on enregistre au plus 8 secondes, converties en WAV 16 kHz (format sûr pour Whisper)
+  let rec = null, morceaux = [], arret = null;
+  const wav = async blob => {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close();
+    const off = new OfflineAudioContext(1, Math.ceil(buf.duration * 16000), 16000);
+    const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+    const pcm = (await off.startRendering()).getChannelData(0);
+    const out = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+    const w = (o, t) => [...t].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); out.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVEfmt '); out.setUint32(16, 16, true);
+    out.setUint16(20, 1, true); out.setUint16(22, 1, true); out.setUint32(24, 16000, true); out.setUint32(28, 32000, true);
+    out.setUint16(32, 2, true); out.setUint16(34, 16, true); w(36, 'data'); out.setUint32(40, pcm.length * 2, true);
+    pcm.forEach((v, i) => out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true));
+    let bin = ''; const u8 = new Uint8Array(out.buffer);
+    for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(bin);
+  };
+  $('mic').addEventListener('click', async () => {
+    const msg = $('voixMsg');
+    if (rec) { rec.stop(); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { msg.textContent = "Ce navigateur ne permet pas la dictée. Tape l'ID."; return; }
+    let flux;
+    try { flux = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { msg.textContent = "Micro refusé. Autorise le micro dans le navigateur, ou tape l'ID."; return; }
+    morceaux = []; rec = new MediaRecorder(flux);
+    rec.ondataavailable = e => morceaux.push(e.data);
+    rec.onstop = async () => {
+      clearTimeout(arret); flux.getTracks().forEach(t => t.stop()); $('mic').classList.remove('rec');
+      const blob = new Blob(morceaux, { type: rec.mimeType }); rec = null;
+      msg.textContent = 'Je t\'écoute…';
+      try {
+        const http = await fetch('/api/voix', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ audio: await wav(blob), code: $('code').value }) });
+        const r = await http.json();
+        if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
+        if (!r.id) { msg.textContent = `J'ai compris « ${r.texte} », sans numéro dedans. Dis les chiffres un par un.`; return; }
+        $('ref').value = r.id; $('ref').focus();
+        msg.textContent = `J'ai compris « ${r.texte} ». Relis l'ID, puis vérifie.`;
+      } catch (err) { msg.textContent = err.message || "Je n'ai pas compris. Tape l'ID."; }
+    };
+    rec.start(); $('mic').classList.add('rec'); msg.textContent = 'Dis les chiffres de l\'ID, un par un. Touche encore pour finir.';
+    arret = setTimeout(() => rec && rec.stop(), 8000);
+  });
+
+  // ---- Apprendre un relevé inconnu avec l'IA (CSV) : l'IA ne voit que l'en-tête et le type des cellules
+  let csvEnCours = null, proposition = null;
+  const ROLES_FR = { id: 'Identifiant', date: 'Date', time: 'Heure', amount: 'Montant', credit: 'Entrées', debit: 'Sorties', currency: 'Devise', status: 'Statut', direction: 'Sens' };
+  const apercu = texte => {
+    const sep = [';', '\t', ','].sort((a, b) => texte.split('\n')[0].split(b).length - texte.split('\n')[0].split(a).length)[0];
+    const lignes = texte.split(/\r?\n/).filter(l => l.trim()).slice(0, 34).map(l => l.split(sep).map(c => c.replace(/^"|"$/g, '').trim()));
+    let at = lignes.findIndex(r => r.length >= 3 && r.filter(c => /[a-z]/i.test(c)).length >= r.length / 2); if (at < 0) at = 0;
+    const type = v => !v ? 'VIDE' : /^\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}/.test(v) ? 'DATE' : /^\d{1,2}:\d{2}/.test(v) ? 'HEURE'
+      : /^(XAF|XOF|EUR|USD|CAD|GBP|FCFA)$/.test(v) ? 'DEVISE' : /^[-+(]?[\d\s.,  ]+\)?$/.test(v) ? (/^[-(]/.test(v) ? 'MONTANT_NEGATIF' : 'NOMBRE')
+      : /^[A-Z0-9_-]{6,}$/i.test(v) && /\d/.test(v) ? 'IDENTIFIANT' : 'TEXTE';
+    return { entete: lignes[at] || [], types: lignes.slice(at + 1, at + 4).map(r => r.map(type)) };
+  };
+  $('apGo').addEventListener('click', async () => {
+    const go = $('apGo'); go.disabled = true; $('apMsg').textContent = "L'IA regarde les colonnes…";
+    try {
+      const http = await fetch('/api/releve/apprendre', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: $('codeGerant').value, ...apercu(csvEnCours) }) });
+      const r = await http.json();
+      if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
+      proposition = r;
+      const dl = $('apListe'); dl.innerHTML = '';
+      for (const [k, v] of Object.entries(r.colonnes)) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = ROLES_FR[k] || k; dd.textContent = v; dl.append(dt, dd); }
+      $('apMsg').textContent = `Proposition pour « ${r.label} ». Vérifie que chaque rôle correspond à la bonne colonne :`;
+      go.hidden = true; $('apOk').hidden = false;
+    } catch (err) { $('apMsg').textContent = err.message; }
+    go.disabled = false;
+  });
+  $('apOk').addEventListener('click', async () => {
+    const msg = $('relMsg'); $('apOk').disabled = true; msg.className = ''; msg.textContent = 'Contrôle du document…';
+    try {
+      const http = await fetch('/api/releve', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: $('codeGerant').value, devise: $('deviseReleve').value, format: 'csv', texte: csvEnCours,
+          colonnes: proposition.colonnes, label: proposition.label, valider: true }) });
+      const r = await http.json();
+      if (!http.ok) { const e = new Error(r.erreur || 'Erreur ' + http.status); e.controles = r.controles; throw e; }
+      const d = s => new Date(s).toLocaleString('fr-FR', { timeZone: 'Africa/Douala', dateStyle: 'short', timeStyle: 'short' });
+      msg.className = 'ok'; montrer(r.controles); $('apprendre').hidden = true;
+      msg.textContent = `${r.profil}, conforme et retenu : les prochains relevés de ce modèle seront reconnus seuls. Importé : ${r.lignes} ligne${r.lignes > 1 ? 's' : ''}, du ${d(r.du)} au ${d(r.au)}.`;
+    } catch (err) { msg.className = 'ko'; msg.textContent = err.message; montrer(err.controles); }
+    $('apOk').disabled = false;
+  });
+
   // Liste des contrôles faits sur le document
   const montrer = controles => {
     const ul = $('checks'); ul.innerHTML = '';
@@ -259,7 +365,9 @@
         if (texte.includes('\ufffd')) texte = new TextDecoder('windows-1252').decode(buf);
         msg.textContent = 'Envoi…';
         msg.textContent = 'Contrôle du document…';
-        r = await post({ format: 'csv', texte });
+        csvEnCours = texte; $('apprendre').hidden = true; $('apGo').hidden = false; $('apOk').hidden = true; $('apListe').innerHTML = '';
+        try { r = await post({ format: 'csv', texte }); }
+        catch (e) { if (/non reconnu/i.test(e.message)) $('apprendre').hidden = false; throw e; }
       } else {
       const pdfjs = await import('/pdfjs/pdf.min.mjs');
       pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';

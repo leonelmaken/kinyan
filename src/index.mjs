@@ -13,5 +13,6 @@ export { sqlStore, SCHEMA_SQL, SCHEMA_SQLITE } from './sqlstore.mjs';
 export { webhookGuard, memoryWebhookJournal } from './webhooks.mjs';
 export { httpClient } from './http.mjs';
 export { parseMomoStatement, statementProvider, linesFromPdfItems } from './statement.mjs';
-export { parseCsvStatement, parseAmount, canonicalId } from './statement-csv.mjs';
+export { parseCsvStatement, parseAmount, canonicalId, csvSignatures, csvApercuAnonyme } from './statement-csv.mjs';
 export { recognizeStatement, chaineDesSoldes, PROFILS, STATUTS } from './recognize.mjs';
+export { proposeColonnes, idDepuisVoix, transcrire, MODELE_TEXTE, MODELE_VOIX } from './ai.mjs';

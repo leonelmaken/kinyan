@@ -5,6 +5,8 @@
 //   POST /webhooks/notchpay     notification Notch Pay (signature vérifiée, rejeu bloqué)
 //   POST /webhooks/camerpay     notification CamerPay (champs signés)
 //   GET  /api/stats             compteurs pour l'admin de leonelmaken.com (en-tête Authorization: Bearer <STATS_TOKEN>)
+//   POST /api/releve/apprendre  l'IA propose les colonnes d'un relevé inconnu (code gérant)
+//   POST /api/voix              le caissier dicte l'ID (Whisper sur Cloudflare Workers AI)
 //   GET  /api/sante             « ok » (surveillance)
 //
 // Secrets (jamais dans le code) : wrangler secret put CODE_BOUTIQUE | STATS_TOKEN | NOTCHPAY_PUBLIC_KEY |
@@ -14,7 +16,11 @@
 // Règle : hors mode démo, sans CODE_BOUTIQUE, le vérificateur refuse de répondre (il est sur Internet).
 import page from '../verifie/index.html';
 import { createVerifier, demoProvider, notchpayProvider, campayProvider, camerpayProvider, sqlStore, webhookGuard,
-  recognizeStatement, canonicalId, statementProvider, money, toDecimal } from '../../src/index.mjs';
+  recognizeStatement, canonicalId, statementProvider, money, toDecimal, csvSignatures, proposeColonnes, transcrire, idDepuisVoix } from '../../src/index.mjs';
+
+const ROLES = ['id', 'date', 'time', 'amount', 'credit', 'debit', 'currency', 'status', 'direction'];
+// Plafonds quotidiens de l'IA : l'offre gratuite Cloudflare donne 10 000 « neurons » par jour pour tout le compte.
+const PLAFOND_IA = { ia_apprendre: 30, ia_voix: 300 };
 
 const DEVISES = new Set(['XAF', 'XOF', 'EUR', 'USD', 'CAD', 'GBP']);
 
@@ -27,12 +33,15 @@ const STATS_SQL = `CREATE TABLE IF NOT EXISTS kinyan_stats (
 const RELEVE_SQL = `CREATE TABLE IF NOT EXISTS kinyan_releve (
   transaction_id TEXT PRIMARY KEY, at TEXT NOT NULL, montant TEXT NOT NULL, devise TEXT NOT NULL,
   sens TEXT NOT NULL, type TEXT, doublon INTEGER NOT NULL DEFAULT 0, importe_le TEXT NOT NULL)`;
+// Modèles de relevés appris (IA + validation du gérant), retrouvés par leur ligne d'en-tête.
+const PROFILS_SQL = `CREATE TABLE IF NOT EXISTS kinyan_profils (
+  signature TEXT PRIMARY KEY, label TEXT NOT NULL, colonnes TEXT NOT NULL, valide_le TEXT NOT NULL)`;
 
 let ready = null;                                  // schéma créé une fois par isolat
 function setup(env) {
   const q = (t, p = []) => env.DB.prepare(t).bind(...p).all().then(r => ({ rows: r.results, meta: r.meta }));
   const store = sqlStore({ dialect: 'sqlite', query: q });
-  ready ??= (async () => { await store.init(); await q(STATS_SQL); await q(RELEVE_SQL); })().catch(e => { ready = null; throw e; });
+  ready ??= (async () => { await store.init(); await q(STATS_SQL); await q(RELEVE_SQL); await q(PROFILS_SQL); })().catch(e => { ready = null; throw e; });
   return { q, store };
 }
 
@@ -40,6 +49,11 @@ const day = () => new Date().toISOString().slice(0, 10);
 async function count(q, event) {
   try { await q('INSERT INTO kinyan_stats (day, event, n) VALUES (?1, ?2, 1) ON CONFLICT (day, event) DO UPDATE SET n = n + 1', [day(), event]); }
   catch { /* un compteur ne doit jamais bloquer une vérification */ }
+}
+
+async function plafond(q, event) {
+  const n = (await q('SELECT n FROM kinyan_stats WHERE day = ?1 AND event = ?2', [day(), event])).rows[0]?.n ?? 0;
+  return n >= PLAFOND_IA[event];
 }
 
 function provider(env, q) {
@@ -130,12 +144,32 @@ export default {
       const m = b.meta && typeof b.meta === 'object' ? b.meta : {};
       const meta = { producer: String(m.producer ?? ''), creator: String(m.creator ?? ''), modDate: m.modDate ? String(m.modDate) : null,
         eof: Number(m.eof) || 1, pages: Number(m.pages) || 0, textChars: Number(m.textChars) || texte.length };
-      const rec = recognizeStatement({ kind: b.format === 'csv' ? 'csv' : 'pdf', text: texte, meta,
+      // Modèle CSV : proposé à l'instant (colonnes) ou déjà appris (table des profils, retrouvé par l'en-tête).
+      let colonnes = null, label = null, signature = null;
+      if (b.format === 'csv') {
+        const sigs = csvSignatures(texte);
+        if (b.colonnes && typeof b.colonnes === 'object') {
+          colonnes = Object.fromEntries(Object.entries(b.colonnes).filter(([k, v]) => ROLES.includes(k) && typeof v === 'string' && v.length <= 80));
+          label = String(b.label || 'Relevé appris').slice(0, 50);
+          const idNorm = colonnes.id ? colonnes.id.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() : '';
+          signature = sigs.find(x => x.split('|').includes(idNorm)) || null;
+        } else if (sigs.length) {
+          const marks = sigs.map((_, i) => `?${i + 1}`).join(',');
+          const p = (await q(`SELECT * FROM kinyan_profils WHERE signature IN (${marks}) LIMIT 1`, sigs)).rows[0];
+          if (p) { colonnes = JSON.parse(p.colonnes); label = p.label; }
+        }
+      }
+      const rec = recognizeStatement({ kind: b.format === 'csv' ? 'csv' : 'pdf', text: texte, meta, colonnes, label,
         defaultCurrency: DEVISES.has(String(b.devise || '').toUpperCase()) ? String(b.devise).toUpperCase() : 'XAF', offset: 60 });
       const controles = rec.controles.map(({ nom, ok, detail }) => ({ nom, ok, detail }));
       if (rec.statut !== 'CONFORME') { await count(q, 'releve_refuse'); return json(422, { statut: rec.statut, profil: rec.profil?.label, erreur: rec.raison, controles }); }
       const rows = rec.rows, ignored = [];
       const now = new Date().toISOString();
+      if (b.valider && colonnes && signature)                 // le gérant a validé le modèle proposé : on le retient
+        await q('INSERT INTO kinyan_profils (signature, label, colonnes, valide_le) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (signature) DO UPDATE SET label = excluded.label, colonnes = excluded.colonnes, valide_le = excluded.valide_le',
+          [signature, label, JSON.stringify(colonnes), now]);
+      // Conservation limitée : on ne garde pas les lignes de relevé au-delà de 90 jours.
+      await q("DELETE FROM kinyan_releve WHERE at < ?1", [new Date(Date.now() - 90 * 86400_000).toISOString()]);
       const ins = env.DB.prepare(`INSERT INTO kinyan_releve (transaction_id, at, montant, devise, sens, type, doublon, importe_le)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
         ON CONFLICT (transaction_id) DO UPDATE SET importe_le = excluded.importe_le,
@@ -159,6 +193,35 @@ export default {
       } else v = await guard.accept({ provider: p, rawBody: raw, signature: request.headers.get('x-notch-signature') });
       await count(q, v.ok ? 'webhook_ok' : v.http === 200 ? 'webhook_rejoue' : 'webhook_refuse');
       return json(v.http, { recu: v.ok, raison: v.raison });
+    }
+
+    // L'IA propose le rôle des colonnes d'un relevé inconnu. Elle ne reçoit que l'en-tête et le TYPE des cellules.
+    if (request.method === 'POST' && url.pathname === '/api/releve/apprendre') {
+      if (mode !== 'releve') return json(404, { erreur: 'mode relevé non actif' });
+      if (!env.AI) return json(503, { erreur: 'IA non branchée.' });
+      if (tooMany('ia-' + (request.headers.get('cf-connecting-ip') || 'x'))) return json(429, { erreur: 'Trop d\'essais. Patiente une minute.' });
+      let b; try { b = await request.json(); } catch { return json(400, { erreur: 'Demande illisible.' }); }
+      if (!env.CODE_GERANT || !sameSecret(b.code, env.CODE_GERANT)) return json(401, { erreur: 'Code gérant incorrect.' });
+      if (await plafond(q, 'ia_apprendre')) return json(429, { erreur: "L'IA a assez travaillé aujourd'hui. Réessaie demain." });
+      const entete = Array.isArray(b.entete) ? b.entete.map(x => String(x).slice(0, 60)).slice(0, 40) : [];
+      const types = Array.isArray(b.types) ? b.types.slice(0, 3).map(r => (Array.isArray(r) ? r : []).map(x => String(x).slice(0, 16)).slice(0, 40)) : [];
+      await count(q, 'ia_apprendre');
+      const p = await proposeColonnes({ ai: env.AI, entete, types });
+      return json(p.ok ? 200 : 422, p);
+    }
+
+    // Voix : le caissier dicte l'ID. On renvoie le texte compris et l'ID ; la page l'affiche, le caissier vérifie.
+    if (request.method === 'POST' && url.pathname === '/api/voix') {
+      if (!env.AI) return json(503, { erreur: 'IA non branchée.' });
+      if (tooMany('voix-' + (request.headers.get('cf-connecting-ip') || 'x'))) return json(429, { erreur: 'Trop d\'essais. Patiente une minute.' });
+      let b; try { b = await request.json(); } catch { return json(400, { erreur: 'Demande illisible.' }); }
+      if (mode !== 'demo' && env.CODE_BOUTIQUE && !sameSecret(b.code, env.CODE_BOUTIQUE)) return json(401, { erreur: 'Code boutique incorrect.' });
+      const audio = String(b.audio || '');
+      if (!audio || audio.length > 1_500_000) return json(413, { erreur: 'Enregistrement vide ou trop long (10 secondes maximum).' });
+      if (await plafond(q, 'ia_voix')) return json(429, { erreur: 'La voix est en pause jusqu\'à demain. Tape l\'ID.' });
+      await count(q, 'ia_voix');
+      try { const texte = await transcrire({ ai: env.AI, audioBase64: audio }); return json(200, { texte, id: idDepuisVoix(texte) }); }
+      catch { return json(502, { erreur: "Je n'ai pas compris. Répète plus près du téléphone, ou tape l'ID." }); }
     }
 
     if (request.method === 'GET' && url.pathname === '/api/stats') {

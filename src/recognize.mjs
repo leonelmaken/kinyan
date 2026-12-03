@@ -47,11 +47,13 @@ export function chaineDesSoldes(rows) {
 }
 
 // input : { kind: 'pdf'|'csv', text, meta?: { producer, creator, modDate, eof, pages, textChars }, defaultCurrency?, offset? }
-export function recognizeStatement({ kind, text, meta = {}, defaultCurrency = 'XAF', offset = 60 }) {
+// colonnes : modèle CSV appris (avec l'aide de l'IA puis validé par le gérant). label : son nom.
+export function recognizeStatement({ kind, text, meta = {}, defaultCurrency = 'XAF', offset = 60, colonnes = null, label = null }) {
   if (kind === 'pdf' && (!text || (meta.textChars ?? text.length) < 20))
     return { statut: STATUTS.ILLISIBLE, raison: "Ce PDF est une image (scan ou photo) : Kinyan ne lit pas les montants sur une image, une erreur de lecture pourrait dire « payé » à tort. Télécharge le relevé numérique depuis l'appli ou le site de ta banque.", controles: [], rows: [] };
 
   const head = headOf(text);
+  if (kind === 'csv' && colonnes) return controleCsv({ id: 'csv-appris', label: label || 'Modèle appris (CSV)', eprouve: false }, text, { defaultCurrency, offset, colonnes });
   const candidats = PROFILS.filter(p => p.kind === kind).map(p => ({ p, score: p.detect({ text, head, meta }) })).sort((a, b) => b.score - a.score);
   const best = candidats[0];
   const seuil = best?.p.id === 'mtn-momo-pdf' ? 3 : 0.5;
@@ -81,8 +83,15 @@ export function recognizeStatement({ kind, text, meta = {}, defaultCurrency = 'X
       controles.push(ctl("Fichier d'origine (non réenregistré)", meta.producer === 'pdfmake' && !meta.modDate && (meta.eof ?? 1) <= 1,
         meta.producer === 'pdfmake' ? (meta.modDate || (meta.eof ?? 1) > 1 ? 'le PDF a été modifié après sa création' : 'généré par l\'appli MoMo, jamais modifié')
           : `créé par « ${meta.producer || 'inconnu'} », pas par l'appli MoMo`));
-  } else {
-    const r = parseCsvStatement(text, { defaultCurrency, offset });
+  } else return controleCsv(profil, text, { defaultCurrency, offset });
+  return conclure(profil, controles, rows);
+}
+
+function controleCsv(profil, text, opts) {
+  const controles = [];
+  let rows = [];
+  {
+    const r = parseCsvStatement(text, opts);
     if (!r.ok) return { statut: STATUTS.NON_RECONNU, profil, raison: `Document non reconnu : ${r.erreur}`, controles: [], rows: [] };
     rows = r.rows;
     const total = rows.length + r.ignored.length;
@@ -91,8 +100,12 @@ export function recognizeStatement({ kind, text, meta = {}, defaultCurrency = 'X
       `${rows.length} opération(s), ${r.ignored.length} écartée(s) (en attente, annulées ou incomplètes)`));
     const doublons = rows.filter(x => x.doublon).length;
     controles.push(ctl('Pas d\'ID en double', doublons === 0, doublons ? `${doublons} ligne(s) partagent un ID : elles ne compteront pas` : 'chaque ID est unique'));
-    if (!profil.eprouve) controles.push(ctl('Modèle éprouvé sur un vrai fichier', true, 'pas encore : construit d\'après la documentation officielle'));
+    if (!profil.eprouve) controles.push(ctl('Modèle éprouvé sur un vrai fichier', true, profil.id === 'csv-appris' ? 'appris avec l\'IA et validé par le gérant' : 'pas encore : construit d\'après la documentation officielle'));
   }
+  return conclure(profil, controles, rows);
+}
+
+function conclure(profil, controles, rows) {
 
   const bloquants = controles.filter(c => !c.ok && !(c.nom === 'Pas d\'ID en double'));
   const statut = bloquants.length ? STATUTS.DOUTEUX : STATUTS.CONFORME;
