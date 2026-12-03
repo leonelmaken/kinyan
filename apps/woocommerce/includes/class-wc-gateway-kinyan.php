@@ -1,0 +1,342 @@
+<?php
+/**
+ * "Mobile Money verified by Kinyan" payment gateway.
+ *
+ * The customer sends the amount by MTN MoMo or Orange Money, then pastes the transaction ID from their SMS.
+ *   LIVRER        → order paid (Processing), automatically.
+ *   ATTENDRE      → order On hold; re-checked every 5 minutes for 1 hour, then every hour, then cancelled
+ *                   (stock restored) after the delay chosen by the merchant.
+ *   NE_PAS_LIVRER → the order is not confirmed and the customer sees why (wrong amount, ID already used…).
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+class WC_Gateway_Kinyan extends WC_Payment_Gateway {
+
+	const CURRENCIES     = array( 'XAF', 'XOF' );
+	const FAST_TRIES     = 12;   // 12 × 5 minutes = 1 hour
+	const FAST_PAUSE     = 300;
+	const SLOW_PAUSE     = 3600;
+	const MAX_REFUSALS   = 5;    // unconfirmed IDs per customer connection and per hour
+
+	public function __construct() {
+		$this->id                 = 'kinyan';
+		$this->method_title       = __( 'Mobile Money verified by Kinyan', 'kinyan-mobile-money' );
+		$this->method_description = __( 'The customer pays by MTN MoMo or Orange Money and pastes the transaction ID from their SMS. Kinyan checks on your account that the money really arrived before the order is confirmed.', 'kinyan-mobile-money' );
+		$this->has_fields         = true;
+		$this->supports           = array( 'products' );
+
+		$this->init_form_fields();
+		$this->init_settings();
+
+		$this->title       = $this->get_option( 'title' );
+		$this->description = $this->get_option( 'description' );
+		$this->enabled     = $this->get_option( 'enabled' );
+
+		add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
+		add_action( 'woocommerce_thankyou_' . $this->id, array( $this, 'thankyou_message' ) );
+		add_action( 'woocommerce_view_order', array( $this, 'thankyou_message' ), 5 );
+	}
+
+	public function init_form_fields() {
+		$this->form_fields = array(
+			'enabled'     => array(
+				'title'   => __( 'Enable', 'kinyan-mobile-money' ),
+				'type'    => 'checkbox',
+				'label'   => __( 'Offer verified Mobile Money payment', 'kinyan-mobile-money' ),
+				'default' => 'no',
+			),
+			'title'       => array(
+				'title'   => __( 'Title shown to customers', 'kinyan-mobile-money' ),
+				'type'    => 'text',
+				'default' => __( 'Mobile Money (MTN MoMo, Orange Money)', 'kinyan-mobile-money' ),
+			),
+			'description' => array(
+				'title'   => __( 'Description', 'kinyan-mobile-money' ),
+				'type'    => 'textarea',
+				'default' => __( 'Pay from your phone, then paste the transaction ID from your confirmation SMS. Your order is confirmed as soon as the payment has arrived.', 'kinyan-mobile-money' ),
+			),
+			'numero_mtn'  => array(
+				'title'       => __( 'MTN MoMo number receiving payments', 'kinyan-mobile-money' ),
+				'type'        => 'text',
+				'description' => __( 'Leave empty if you do not accept MTN.', 'kinyan-mobile-money' ),
+				'placeholder' => '6XX XX XX XX',
+			),
+			'numero_om'   => array(
+				'title'       => __( 'Orange Money number receiving payments', 'kinyan-mobile-money' ),
+				'type'        => 'text',
+				'description' => __( 'Leave empty if you do not accept Orange Money.', 'kinyan-mobile-money' ),
+				'placeholder' => '69X XX XX XX',
+			),
+			'nom_compte'  => array(
+				'title'       => __( 'Account holder name', 'kinyan-mobile-money' ),
+				'type'        => 'text',
+				'description' => __( 'The name customers see while paying: they compare it before confirming.', 'kinyan-mobile-money' ),
+			),
+			'lien'        => array(
+				'title'       => __( 'Your Kinyan space link', 'kinyan-mobile-money' ),
+				'type'        => 'text',
+				'description' => __( 'For example https://verifie.leonelmaken.com/b/abcdefgh23. Create your space for free on verifie.leonelmaken.com.', 'kinyan-mobile-money' ),
+			),
+			'code'        => array(
+				'title'       => __( 'Store code', 'kinyan-mobile-money' ),
+				'type'        => 'password',
+				'description' => __( 'The cashier code of your space (not the manager code). It stays on your server and is never shown to customers.', 'kinyan-mobile-money' ),
+			),
+			'annuler'     => array(
+				'title'             => __( 'Cancel unpaid orders after (hours)', 'kinyan-mobile-money' ),
+				'type'              => 'number',
+				'default'           => '24',
+				'custom_attributes' => array( 'min' => 1, 'max' => 168, 'step' => 1 ),
+				'description'       => __( 'An order still unconfirmed after this delay is cancelled and its stock restored.', 'kinyan-mobile-money' ),
+			),
+		);
+	}
+
+	/** After saving: validate the link and test the connection with the store code. */
+	public function process_admin_options() {
+		$saved = parent::process_admin_options();
+		$this->init_settings();
+		if ( ! in_array( get_woocommerce_currency(), self::CURRENCIES, true ) ) {
+			WC_Admin_Settings::add_error( __( 'Kinyan is only offered when the store currency is the CFA franc (XAF or XOF).', 'kinyan-mobile-money' ) );
+		}
+		$link = $this->get_option( 'lien' );
+		if ( '' === $link ) {
+			return $saved;
+		}
+		if ( null === Kinyan_Client::api_from_link( $link ) ) {
+			WC_Admin_Settings::add_error( __( 'The Kinyan space link must look like https://verifie.leonelmaken.com/b/abcdefgh23', 'kinyan-mobile-money' ) );
+			return $saved;
+		}
+		if ( '' !== $this->get_option( 'code' ) ) {
+			$r = self::client()->verify( 'KINYANTEST01', '1', 'XAF', 'test-woocommerce' );
+			if ( 200 === $r['http'] ) {
+				WC_Admin_Settings::add_message( __( 'Connection to Kinyan OK.', 'kinyan-mobile-money' ) );
+			} elseif ( 401 === $r['http'] ) {
+				WC_Admin_Settings::add_error( __( 'Kinyan refused the store code. Check the cashier code of your space.', 'kinyan-mobile-money' ) );
+			} elseif ( 404 === $r['http'] ) {
+				WC_Admin_Settings::add_error( __( 'Kinyan space not found. Check the link.', 'kinyan-mobile-money' ) );
+			} else {
+				/* translators: %s: reason given by Kinyan */
+				WC_Admin_Settings::add_error( sprintf( __( 'Kinyan could not be tested: %s', 'kinyan-mobile-money' ), $r['raison'] ) );
+			}
+		}
+		return $saved;
+	}
+
+	public static function settings() {
+		return get_option( 'woocommerce_kinyan_settings', array() );
+	}
+
+	public static function client() {
+		$s = self::settings();
+		return new Kinyan_Client( isset( $s['lien'] ) ? $s['lien'] : '', isset( $s['code'] ) ? $s['code'] : '' );
+	}
+
+	public function is_available() {
+		return parent::is_available()
+			&& in_array( get_woocommerce_currency(), self::CURRENCIES, true )
+			&& self::client()->ready()
+			&& ( '' !== trim( $this->get_option( 'numero_mtn' ) ) || '' !== trim( $this->get_option( 'numero_om' ) ) );
+	}
+
+	/** Expected amount in whole CFA francs (no decimals). */
+	public static function amount( $total ) {
+		return (string) (int) round( (float) $total );
+	}
+
+	/** Payment instructions, shared by the classic and the block checkout. */
+	public function instructions( $total ) {
+		$lines = array();
+		$mtn   = trim( $this->get_option( 'numero_mtn' ) );
+		$om    = trim( $this->get_option( 'numero_om' ) );
+		if ( '' !== $mtn ) {
+			/* translators: %s: MTN MoMo phone number */
+			$lines[] = sprintf( __( 'MTN MoMo: send to %s (dial *126#)', 'kinyan-mobile-money' ), $mtn );
+		}
+		if ( '' !== $om ) {
+			/* translators: %s: Orange Money phone number */
+			$lines[] = sprintf( __( 'Orange Money: send to %s (dial #150#)', 'kinyan-mobile-money' ), $om );
+		}
+		return array( 'amount' => self::amount( $total ), 'lines' => $lines, 'holder' => trim( $this->get_option( 'nom_compte' ) ) );
+	}
+
+	public function payment_fields() {
+		$c = $this->instructions( WC()->cart ? WC()->cart->get_total( 'edit' ) : 0 );
+		if ( $this->description ) {
+			echo wp_kses_post( wpautop( $this->description ) );
+		}
+		/* translators: %s: amount in CFA francs */
+		echo '<p><strong>' . esc_html( sprintf( __( 'Exact amount to send: %s FCFA', 'kinyan-mobile-money' ), number_format_i18n( (int) $c['amount'] ) ) ) . '</strong></p><ul>';
+		foreach ( $c['lines'] as $line ) {
+			echo '<li>' . esc_html( $line ) . '</li>';
+		}
+		echo '</ul>';
+		if ( $c['holder'] ) {
+			/* translators: %s: account holder name */
+			echo '<p>' . esc_html( sprintf( __( 'Account holder: %s', 'kinyan-mobile-money' ), $c['holder'] ) ) . '</p>';
+		}
+		echo '<p class="form-row form-row-wide"><label for="kinyan_reference">' . esc_html__( 'Transaction ID (in your confirmation SMS)', 'kinyan-mobile-money' ) . ' <span class="required">*</span></label>';
+		echo '<input id="kinyan_reference" name="kinyan_reference" type="text" class="input-text" autocomplete="off" maxlength="40" placeholder="20014285682"></p>';
+	}
+
+	public static function clean( $ref ) {
+		return strtoupper( preg_replace( '/[^A-Za-z0-9.\-]/', '', (string) $ref ) );
+	}
+
+	private static function posted_reference() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- the checkout nonce is verified by WooCommerce.
+		return isset( $_POST['kinyan_reference'] ) ? self::clean( sanitize_text_field( wp_unslash( $_POST['kinyan_reference'] ) ) ) : '';
+	}
+
+	public function validate_fields() {
+		if ( strlen( self::posted_reference() ) < 6 ) {
+			wc_add_notice( __( 'Paste the transaction ID from your payment SMS (at least 6 characters).', 'kinyan-mobile-money' ), 'error' );
+			return false;
+		}
+		return true;
+	}
+
+	/** Brake against guessing: unconfirmed IDs counted per customer connection, per hour. */
+	private static function refusal_key() {
+		$ip = WC_Geolocation::get_ip_address();
+		return 'kinyan_mm_rf_' . md5( $ip . wp_salt( 'nonce' ) );
+	}
+
+	private static function too_many_refusals() {
+		return (int) get_transient( self::refusal_key() ) >= self::MAX_REFUSALS;
+	}
+
+	private static function count_refusal() {
+		$key = self::refusal_key();
+		set_transient( $key, (int) get_transient( $key ) + 1, HOUR_IN_SECONDS );
+	}
+
+	/** The same ID cannot pay two orders of this store (Kinyan blocks it too). */
+	private static function already_used( $ref, $order_id ) {
+		$others = wc_get_orders( array(
+			'limit'      => 2,
+			'return'     => 'ids',
+			'meta_key'   => '_kinyan_reference', // phpcs:ignore WordPress.DB.SlowDBQuery
+			'meta_value' => $ref,                // phpcs:ignore WordPress.DB.SlowDBQuery
+			'status'     => array( 'wc-processing', 'wc-completed', 'wc-on-hold' ),
+		) );
+		return ! empty( array_diff( $others, array( (int) $order_id ) ) );
+	}
+
+	public function process_payment( $order_id ) {
+		$order = wc_get_order( $order_id );
+		$ref   = self::posted_reference();
+		if ( self::too_many_refusals() ) {
+			wc_add_notice( __( 'Too many wrong transaction IDs. Please wait an hour or contact the store.', 'kinyan-mobile-money' ), 'error' );
+			return array( 'result' => 'failure' );
+		}
+		if ( strlen( $ref ) < 6 ) {
+			wc_add_notice( __( 'Transaction ID missing.', 'kinyan-mobile-money' ), 'error' );
+			return array( 'result' => 'failure' );
+		}
+		if ( self::already_used( $ref, $order_id ) ) {
+			self::count_refusal();
+			wc_add_notice( __( 'This transaction ID has already been used for another order.', 'kinyan-mobile-money' ), 'error' );
+			return array( 'result' => 'failure' );
+		}
+		$order->update_meta_data( '_kinyan_reference', $ref );
+		$order->save();
+
+		$r = self::client()->verify( $ref, self::amount( $order->get_total() ), $order->get_currency(), 'woo-' . $order->get_order_number() );
+		/* translators: 1: Kinyan verdict, 2: reason, 3: transaction ID */
+		$order->add_order_note( sprintf( __( 'Kinyan: %1$s — %2$s (ID %3$s)', 'kinyan-mobile-money' ), $r['verdict'], $r['raison'], $ref ) );
+
+		if ( 'NE_PAS_LIVRER' === $r['verdict'] ) {
+			self::count_refusal();
+			$order->delete_meta_data( '_kinyan_reference' );
+			$order->save();
+			wc_add_notice( $r['raison'] ? $r['raison'] : __( 'Payment not valid.', 'kinyan-mobile-money' ), 'error' );
+			return array( 'result' => 'failure' );
+		}
+
+		if ( 'LIVRER' === $r['verdict'] ) {
+			$order->payment_complete( $ref );
+		} else {
+			// An unknown ID also counts: otherwise random IDs would pile up orders on hold and lock the stock.
+			self::count_refusal();
+			$order->update_status( 'on-hold', __( 'Mobile Money payment not confirmed yet: Kinyan checks again automatically.', 'kinyan-mobile-money' ) );
+			$order->update_meta_data( '_kinyan_since', time() );
+			$order->save();
+			self::schedule( $order_id, 1, self::FAST_PAUSE );
+		}
+		if ( WC()->cart ) {
+			WC()->cart->empty_cart();
+		}
+		return array( 'result' => 'success', 'redirect' => $this->get_return_url( $order ) );
+	}
+
+	public static function schedule( $order_id, $try, $delay ) {
+		$args = array( (int) $order_id, (int) $try );
+		if ( ! wp_next_scheduled( 'kinyan_mm_recheck', $args ) ) {
+			wp_schedule_single_event( time() + $delay, 'kinyan_mm_recheck', $args );
+		}
+	}
+
+	/** Re-checks an order waiting for payment (scheduled task, customer page view, or admin button). */
+	public static function recheck( $order_id, $try = 0, $manual = false ) {
+		$order = wc_get_order( $order_id );
+		if ( ! $order || 'kinyan' !== $order->get_payment_method() || ! $order->has_status( array( 'on-hold', 'pending' ) ) ) {
+			return;
+		}
+		$ref = (string) $order->get_meta( '_kinyan_reference' );
+		if ( '' === $ref ) {
+			return;
+		}
+		$r = self::client()->verify( $ref, self::amount( $order->get_total() ), $order->get_currency(), 'woo-' . $order->get_order_number() );
+		if ( 'LIVRER' === $r['verdict'] ) {
+			/* translators: %s: reason given by Kinyan */
+			$order->add_order_note( sprintf( __( 'Kinyan: payment confirmed — %s', 'kinyan-mobile-money' ), $r['raison'] ) );
+			$order->payment_complete( $ref );
+			return;
+		}
+		if ( 'NE_PAS_LIVRER' === $r['verdict'] ) {
+			/* translators: %s: reason given by Kinyan */
+			$order->update_status( 'failed', sprintf( __( 'Kinyan: payment refused — %s', 'kinyan-mobile-money' ), $r['raison'] ) );
+			return;
+		}
+		if ( $manual ) {
+			/* translators: %s: reason given by Kinyan */
+			$order->add_order_note( sprintf( __( 'Kinyan: still waiting — %s', 'kinyan-mobile-money' ), $r['raison'] ) );
+			return;
+		}
+		$s        = self::settings();
+		$hours    = max( 1, min( 168, (int) ( isset( $s['annuler'] ) ? $s['annuler'] : 24 ) ) );
+		$since    = (int) $order->get_meta( '_kinyan_since' );
+		$deadline = ( $since ? $since : time() ) + $hours * HOUR_IN_SECONDS;
+		if ( time() >= $deadline ) {
+			/* translators: %d: number of hours */
+			$order->update_status( 'cancelled', sprintf( __( 'Kinyan: payment still not confirmed after %d hours. Order cancelled, stock restored. If the money arrives later, Kinyan will flag it: contact the customer.', 'kinyan-mobile-money' ), $hours ) );
+			return;
+		}
+		if ( $try > 0 ) {
+			self::schedule( $order_id, $try + 1, $try < self::FAST_TRIES ? self::FAST_PAUSE : self::SLOW_PAUSE );
+		}
+	}
+
+	/**
+	 * Thank-you / order page: an order still on hold is re-checked when the customer looks at it
+	 * (at most once a minute), so confirmation does not depend only on WP-Cron.
+	 */
+	public function thankyou_message( $order_id ) {
+		$order = wc_get_order( $order_id );
+		if ( ! $order || 'kinyan' !== $order->get_payment_method() ) {
+			return;
+		}
+		if ( $order->has_status( 'on-hold' ) && false === get_transient( 'kinyan_mm_seen_' . $order_id ) ) {
+			set_transient( 'kinyan_mm_seen_' . $order_id, 1, MINUTE_IN_SECONDS );
+			self::recheck( $order_id, 0 );
+			$order = wc_get_order( $order_id );
+		}
+		if ( $order->has_status( 'on-hold' ) ) {
+			echo '<p><strong>' . esc_html__( 'Payment being confirmed.', 'kinyan-mobile-money' ) . '</strong> ' . esc_html__( 'Your order will be confirmed automatically as soon as the payment reaches the seller, usually within a few minutes. You can refresh this page.', 'kinyan-mobile-money' ) . '</p>';
+		} elseif ( $order->is_paid() ) {
+			echo '<p><strong>' . esc_html__( 'Mobile Money payment confirmed.', 'kinyan-mobile-money' ) . '</strong></p>';
+		}
+	}
+}

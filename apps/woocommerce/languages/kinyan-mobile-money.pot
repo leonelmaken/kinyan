@@ -1,0 +1,270 @@
+# Copyright (C) 2026 Leonel Maken
+# This file is distributed under the GPLv2 or later.
+msgid ""
+msgstr ""
+"Project-Id-Version: Kinyan Mobile Money 0.2.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/kinyan-mobile-money\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2026-12-03T15:31:38+00:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.12.0\n"
+"X-Domain: kinyan-mobile-money\n"
+
+#. Plugin Name of the plugin
+#: kinyan-mobile-money.php
+msgid "Kinyan Mobile Money"
+msgstr ""
+
+#. Plugin URI of the plugin
+#: kinyan-mobile-money.php
+msgid "https://github.com/leonelmaken/kinyan"
+msgstr ""
+
+#. Description of the plugin
+#: kinyan-mobile-money.php
+msgid "Verified MTN MoMo and Orange Money payments for WooCommerce. The customer pays from their phone and pastes the transaction ID from their SMS; the order is confirmed only once Kinyan sees the money on the merchant's account. Never on a screenshot."
+msgstr ""
+
+#. Author of the plugin
+#: kinyan-mobile-money.php
+msgid "Leonel Maken"
+msgstr ""
+
+#. Author URI of the plugin
+#: kinyan-mobile-money.php
+msgid "https://leonelmaken.com"
+msgstr ""
+
+#: includes/class-kinyan-client.php:48
+msgid "Kinyan is not configured (space link or store code)."
+msgstr ""
+
+#: includes/class-kinyan-client.php:63
+msgid "Kinyan cannot be reached right now: it will be checked again in a few minutes."
+msgstr ""
+
+#. translators: %d: HTTP status code
+#: includes/class-kinyan-client.php:69
+#, php-format
+msgid "Unreadable answer from Kinyan (HTTP %d)."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:24
+msgid "Mobile Money verified by Kinyan"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:25
+msgid "The customer pays by MTN MoMo or Orange Money and pastes the transaction ID from their SMS. Kinyan checks on your account that the money really arrived before the order is confirmed."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:44
+msgid "Enable"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:46
+msgid "Offer verified Mobile Money payment"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:50
+msgid "Title shown to customers"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:52
+msgid "Mobile Money (MTN MoMo, Orange Money)"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:55
+msgid "Description"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:57
+msgid "Pay from your phone, then paste the transaction ID from your confirmation SMS. Your order is confirmed as soon as the payment has arrived."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:60
+msgid "MTN MoMo number receiving payments"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:62
+msgid "Leave empty if you do not accept MTN."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:66
+msgid "Orange Money number receiving payments"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:68
+msgid "Leave empty if you do not accept Orange Money."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:72
+msgid "Account holder name"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:74
+msgid "The name customers see while paying: they compare it before confirming."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:77
+msgid "Your Kinyan space link"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:79
+msgid "For example https://verifie.leonelmaken.com/b/abcdefgh23. Create your space for free on verifie.leonelmaken.com."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:82
+msgid "Store code"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:84
+msgid "The cashier code of your space (not the manager code). It stays on your server and is never shown to customers."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:87
+msgid "Cancel unpaid orders after (hours)"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:91
+msgid "An order still unconfirmed after this delay is cancelled and its stock restored."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:101
+msgid "Kinyan is only offered when the store currency is the CFA franc (XAF or XOF)."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:108
+msgid "The Kinyan space link must look like https://verifie.leonelmaken.com/b/abcdefgh23"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:114
+msgid "Connection to Kinyan OK."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:116
+msgid "Kinyan refused the store code. Check the cashier code of your space."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:118
+msgid "Kinyan space not found. Check the link."
+msgstr ""
+
+#. translators: %s: reason given by Kinyan
+#: includes/class-wc-gateway-kinyan.php:121
+#, php-format
+msgid "Kinyan could not be tested: %s"
+msgstr ""
+
+#. translators: %s: MTN MoMo phone number
+#: includes/class-wc-gateway-kinyan.php:155
+#, php-format
+msgid "MTN MoMo: send to %s (dial *126#)"
+msgstr ""
+
+#. translators: %s: Orange Money phone number
+#: includes/class-wc-gateway-kinyan.php:159
+#, php-format
+msgid "Orange Money: send to %s (dial #150#)"
+msgstr ""
+
+#. translators: %s: amount in CFA francs
+#: includes/class-wc-gateway-kinyan.php:170
+#: assets/blocks.js:31
+#, php-format,js-format
+msgid "Exact amount to send: %s FCFA"
+msgstr ""
+
+#. translators: %s: account holder name
+#: includes/class-wc-gateway-kinyan.php:177
+#: assets/blocks.js:35
+#, php-format,js-format
+msgid "Account holder: %s"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:179
+#: assets/blocks.js:37
+msgid "Transaction ID (in your confirmation SMS)"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:194
+#: assets/blocks.js:21
+msgid "Paste the transaction ID from your payment SMS (at least 6 characters)."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:231
+msgid "Too many wrong transaction IDs. Please wait an hour or contact the store."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:235
+msgid "Transaction ID missing."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:240
+msgid "This transaction ID has already been used for another order."
+msgstr ""
+
+#. translators: 1: Kinyan verdict, 2: reason, 3: transaction ID
+#: includes/class-wc-gateway-kinyan.php:248
+#, php-format
+msgid "Kinyan: %1$s — %2$s (ID %3$s)"
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:254
+msgid "Payment not valid."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:261
+msgid "Mobile Money payment not confirmed yet: Kinyan checks again automatically."
+msgstr ""
+
+#. translators: %s: reason given by Kinyan
+#: includes/class-wc-gateway-kinyan.php:292
+#, php-format
+msgid "Kinyan: payment confirmed — %s"
+msgstr ""
+
+#. translators: %s: reason given by Kinyan
+#: includes/class-wc-gateway-kinyan.php:298
+#, php-format
+msgid "Kinyan: payment refused — %s"
+msgstr ""
+
+#. translators: %s: reason given by Kinyan
+#: includes/class-wc-gateway-kinyan.php:303
+#, php-format
+msgid "Kinyan: still waiting — %s"
+msgstr ""
+
+#. translators: %d: number of hours
+#: includes/class-wc-gateway-kinyan.php:312
+#, php-format
+msgid "Kinyan: payment still not confirmed after %d hours. Order cancelled, stock restored. If the money arrives later, Kinyan will flag it: contact the customer."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:335
+msgid "Payment being confirmed."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:335
+msgid "Your order will be confirmed automatically as soon as the payment reaches the seller, usually within a few minutes. You can refresh this page."
+msgstr ""
+
+#: includes/class-wc-gateway-kinyan.php:337
+msgid "Mobile Money payment confirmed."
+msgstr ""
+
+#: kinyan-mobile-money.php:55
+msgid "Re-check payment with Kinyan"
+msgstr ""
+
+#: kinyan-mobile-money.php:80
+msgid "When you pay by Mobile Money, the transaction ID you enter, the order amount and the order number are sent to Kinyan (verifie.leonelmaken.com) to check that the payment reached our account. Your name, email address and phone number are not sent."
+msgstr ""
+
+#: kinyan-mobile-money.php:87
+msgid "Settings"
+msgstr ""
