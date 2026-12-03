@@ -45,8 +45,11 @@ export async function proposeColonnes({ ai, entete, types, models = MODELES_TEXT
   if (!j || typeof j.colonnes !== 'object') return { ok: false, erreur: "L'IA n'a pas su proposer de modèle pour ce fichier." };
 
   // On ne garde que des noms qui existent vraiment dans l'en-tête : l'IA ne peut rien inventer.
+  // Comparaison tolérante (accents, casse, espaces), mais on rend toujours le nom EXACT de l'en-tête.
+  const cle = x => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const parCle = new Map(noms.map(x => [cle(x), x]));
   const colonnes = {};
-  for (const k of ROLES) { const v = j.colonnes[k]; if (typeof v === 'string' && noms.includes(v.trim())) colonnes[k] = v.trim(); }
+  for (const k of ROLES) { const v = j.colonnes[k]; if (typeof v === 'string' && parCle.has(cle(v))) colonnes[k] = parCle.get(cle(v)); }
   if (colonnes.amount && (colonnes.credit || colonnes.debit)) delete colonnes.amount;
   if (!colonnes.id || !colonnes.date || !(colonnes.amount || colonnes.credit))
     return { ok: false, erreur: "Proposition incomplète : il faut au moins un identifiant, une date et un montant.", proposition: colonnes };

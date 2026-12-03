@@ -30,6 +30,13 @@ test('ce fichier est inconnu sans aide, puis lu avec le modèle proposé', async
   assert.equal(v.sens, 'recu'); assert.equal(v.amount.minor, 150000n);
 });
 
+test('accents ou casse différents : le nom exact de l\'en-tête est rendu', async () => {
+  const a = csvApercuAnonyme(CSV);
+  const p = await proposeColonnes({ ai: fauxAI({ label: 'x', colonnes: { id: 'REF. OPERATION', date: 'date compta', credit: 'Entre\u0301es' } }), ...a });
+  assert.equal(p.ok, true);
+  assert.deepEqual(p.colonnes, { id: 'Réf. opération', date: 'Date compta', credit: 'Entrées' });
+});
+
 test('l\'IA ne peut pas inventer de colonne ni rendre un modèle incomplet', async () => {
   const a = csvApercuAnonyme(CSV);
   const p = await proposeColonnes({ ai: fauxAI({ label: 'x', colonnes: { id: 'Numéro magique', date: 'Date compta', credit: 'Entrées' } }), ...a });
