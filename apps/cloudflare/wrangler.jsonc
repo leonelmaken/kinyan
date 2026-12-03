@@ -9,7 +9,7 @@
   "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
   "vars": { "FOURNISSEUR": "demo", "AGE_MAX_HEURES": "72" },
   "d1_databases": [
-    { "binding": "DB", "database_name": "kinyan", "database_id": "A_REMPLIR_APRES_wrangler_d1_create" }
+    { "binding": "DB", "database_name": "kinyan", "database_id": "6094aab0-ceb0-47f5-b805-944127937432" }
   ],
   "routes": [{ "pattern": "verifie.leonelmaken.com", "custom_domain": true }],
   "observability": { "enabled": true }
