@@ -6,7 +6,9 @@
 //     relit l'ID à l'écran avant de vérifier : la voix ne lance jamais la vérification seule.
 // ai : tout objet { run(model, input) } — le binding Cloudflare Workers AI (env.AI) ou un faux pour les tests.
 
-export const MODELE_TEXTE = '@cf/qwen/qwen3-30b-a3b-fp8';
+// Modèles gratuits de Cloudflare Workers AI, essayés dans l'ordre (un modèle peut être retiré ou saturé).
+export const MODELES_TEXTE = ['@cf/qwen/qwen3-30b-a3b-fp8', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/mistralai/mistral-small-3.1-24b-instruct'];
+export const MODELE_TEXTE = MODELES_TEXTE[0];
 export const MODELE_VOIX = '@cf/openai/whisper-large-v3-turbo';
 const ROLES = ['id', 'date', 'time', 'amount', 'credit', 'debit', 'currency', 'status', 'direction'];
 
@@ -17,7 +19,7 @@ function extraireJson(t) {
   try { return JSON.parse(s.slice(a, b + 1)); } catch { return null; }
 }
 
-export async function proposeColonnes({ ai, entete, types, model = MODELE_TEXTE }) {
+export async function proposeColonnes({ ai, entete, types, models = MODELES_TEXTE }) {
   const noms = (entete || []).map(c => String(c).trim()).filter(Boolean).slice(0, 40);
   if (noms.length < 3) return { ok: false, erreur: "En-tête introuvable : ce fichier n'a pas de ligne de titres de colonnes." };
   const prompt = [
@@ -30,11 +32,15 @@ export async function proposeColonnes({ ai, entete, types, model = MODELE_TEXTE 
     '', 'Colonnes : ' + JSON.stringify(noms),
     'Types des cellules sur 3 lignes (pas les valeurs) : ' + JSON.stringify((types || []).slice(0, 3)),
   ].join('\n');
-  let sortie;
-  try {
-    const r = await ai.run(model, { messages: [{ role: 'user', content: prompt }], max_tokens: 400, temperature: 0 });
-    sortie = r?.response ?? r?.choices?.[0]?.message?.content ?? r;
-  } catch { return { ok: false, erreur: "L'IA ne répond pas pour le moment (quota du jour atteint ?). Réessaie plus tard." }; }
+  let sortie, echecs = [];
+  for (const model of [].concat(models)) {
+    try {
+      const r = await ai.run(model, { messages: [{ role: 'user', content: prompt }], max_tokens: 600, temperature: 0 });
+      sortie = r?.response ?? r?.choices?.[0]?.message?.content ?? r;
+      if (sortie) break;
+    } catch (e) { echecs.push(`${model.split('/').pop()}: ${String(e?.message || e).slice(0, 120)}`); }
+  }
+  if (!sortie) return { ok: false, erreur: "L'IA ne répond pas pour le moment (quota du jour atteint ?). Réessaie plus tard.", detail: echecs };
   const j = typeof sortie === 'object' && sortie?.colonnes ? sortie : extraireJson(sortie);
   if (!j || typeof j.colonnes !== 'object') return { ok: false, erreur: "L'IA n'a pas su proposer de modèle pour ce fichier." };
 
@@ -66,6 +72,7 @@ export function idDepuisVoix(texte) {
 }
 
 export async function transcrire({ ai, audioBase64, model = MODELE_VOIX }) {
-  const r = await ai.run(model, { audio: audioBase64, language: 'fr', task: 'transcribe' });
+  // initial_prompt oriente Whisper vers des chiffres dictés un par un (« zéro » plutôt que « Z »).
+  const r = await ai.run(model, { audio: audioBase64, language: 'fr', task: 'transcribe', initial_prompt: 'Numéro de transaction dicté chiffre par chiffre : 2 0 0 1 4 2 8 5 6 8 2.' });
   return String(r?.text ?? '').trim();
 }
