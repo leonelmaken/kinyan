@@ -100,6 +100,7 @@ Kinyan calcule et propose ; il ne déplace jamais l'argent lui-même.
 | `src/statement.mjs` | Vérifier **sans agrégateur** : lit le relevé PDF MTN MoMo du commerçant (ID de transaction, montant, sens) |
 | `src/recognize.mjs` | Reconnaît seul le modèle de relevé et contrôle qu'il n'a pas été retouché (chaîne des soldes, en-tête, ordre des ID, fichier d'origine). Refuse les scans et les documents inconnus |
 | `src/ai.mjs` | IA (Cloudflare Workers AI, gratuite) : propose le modèle d'un relevé inconnu à partir des seuls titres de colonnes, et comprend un ID dicté. Elle ne décide jamais d'un paiement |
+| `apps/woocommerce/kinyan-paiement/` | Extension WooCommerce : le client colle l'ID de son SMS, la commande se valide seule quand Kinyan confirme (caisse classique et en blocs) |
 | `src/sms.mjs` | Temps réel : lit les SMS « Vous avez reçu… » de MTN MoMo et Orange Money transmis par le téléphone du commerçant. « Payé » seulement sous un plafond ; le relevé confirme ou contredit |
 | `src/statement-csv.mjs` | Relevés CSV : Wise, PayPal, banques, Orange Money. Colonnes reconnues par leur nom (anglais/français), toutes devises |
 | `crash-test/` | Simulateur de pannes : 10 scénarios, perte chiffrée, badge, mode CI |
