@@ -86,6 +86,7 @@ export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 
 
       if (!t) return no("Aucun paiement avec cette référence sur TON compte. La capture ou le SMS montré n'est pas une preuve.", { statut: 'INCONNU' });
       if (t.status === 'failed') { const f = whyFailed(t.rawStatus); return refuse(key, f.code, f.raison); }
+      if (t.status === 'reversed') return refuse(key, 'REMBOURSE', "Ce paiement a été remboursé ou contesté : l'argent n'est plus sur ton compte. Ne livre pas.");
       if (t.status !== 'completed') {
         // Attente : depuis quand ? Date du fournisseur si elle existe, sinon la première fois qu'on l'a vue en attente.
         const note = getNote(key);

@@ -45,7 +45,7 @@ export function transition(p, to, reason) {
   return true;
 }
 
-// Statut normalisé d'un fournisseur : { status: 'pending'|'completed'|'failed', amount: money|null, reference }
+// Statut normalisé d'un fournisseur : { status: 'pending'|'completed'|'failed'|'reversed', amount: money|null, reference }
 // RÈGLE : n'appeler qu'avec un statut RELU chez le fournisseur, jamais avec le corps d'une notification.
 // Retourne 'FULFIL' quand l'appli doit livrer — une seule fois dans la vie du paiement.
 export function applyProviderStatus(p, remote) {
@@ -64,6 +64,10 @@ export function applyProviderStatus(p, remote) {
     return null;
   }
   if (remote.status === 'failed') { transition(p, 'FAILED', 'refusé par le fournisseur'); return null; }
+  if (remote.status === 'reversed') {                       // remboursé ou contesté APRÈS coup chez le fournisseur
+    if (!transition(p, 'REVERSED', 'remboursé ou contesté chez le fournisseur')) transition(p, 'NEEDS_REVIEW', 'remboursement signalé sur un paiement non payé');
+    return null;
+  }
   if (remote.status === 'pending') transition(p, 'PENDING', 'en attente chez le fournisseur');
   return null;
 }
@@ -74,10 +78,15 @@ export const markUnknown = (p, why = 'réponse perdue') => transition(p, 'UNKNOW
 // Expiration : à appeler APRÈS avoir relu le statut chez le fournisseur.
 export const expire = (p, why = 'délai dépassé, toujours en attente après relecture') => transition(p, 'EXPIRED', why);
 
+// Statut brut d'un fournisseur -> 'completed' | 'failed' | 'reversed' | 'pending'.
+// Règle fail-closed : « payé » seulement sur un mot EXACT connu. Un mot inconnu reste « en attente ».
+// (v0.3 lisait « unsuccessful », « incomplete » ou « unpaid » comme payés : une recherche de sous-chaîne.)
+const SUCCESS_WORDS = new Set(['complete', 'completed', 'success', 'successful', 'succeeded', 'paid', 'approved', 'settled', 'accepted_paid']);
 export function normalizeStatus(raw) {
-  const s = String(raw || '').toLowerCase();
-  if (/(complet|success|succe|paid|approved)/.test(s)) return 'completed';
-  if (/(fail|declin|reject|cancel|expired|error)/.test(s)) return 'failed';
+  const s = String(raw || '').toLowerCase().trim();
+  if (/(unsucc|not.?succ|non.?succ|incomplet|unpaid|not.?paid|fail|declin|reject|cancel|expir|error|refus|denied|abort|void|annul|timeout|timed.?out)/.test(s)) return 'failed';
+  if (/(refund|revers|chargeback|disput|rembours)/.test(s)) return 'reversed';
+  if (SUCCESS_WORDS.has(s.replace(/[\s-]+/g, '_'))) return 'completed';
   return 'pending';
 }
 

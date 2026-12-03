@@ -5,4 +5,7 @@ export { createMandate, authorize } from './mandate.mjs';
 export { gsmaProvider } from './adapters/gsma.mjs';
 export { campayProvider } from './adapters/campay.mjs';
 export { notchpayProvider } from './adapters/notchpay.mjs';
+export { camerpayProvider } from './adapters/camerpay.mjs';
+export { createIntent, attempt, canFallback, refreshIntent, settle } from './orchestrator.mjs';
+export { reconcileFloat, routePayout, planRebalance } from './treasury.mjs';
 export { createVerifier, memoryStore, fileStore, demoProvider, VERDICTS } from './verify.mjs';

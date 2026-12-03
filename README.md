@@ -46,6 +46,26 @@ Plusieurs serveurs : remplace `fileStore` par une table avec contrainte UNIQUE s
 - **Notch Pay (clés `pk_test…`)** : la vérification se fait avec la référence Notch (`trx.test_…`), pas avec ta référence marchande.
 - Pas encore confirmé : le comportement en compte **Live** sur un vrai paiement.
 
+## Plusieurs PSP sans payer deux fois (v0.4)
+
+Quand le PSP principal tarde, basculer vers le secours peut faire payer le client deux fois : sa première demande reste valable sur son téléphone. Kinyan refuse la bascule tant que la tentative précédente n'est pas **prouvée morte** (échec, expirée après relecture, ou jamais envoyée), livre **une seule fois** par intention, et liste les paiements en trop à rembourser, y compris le succès tardif chez le principal après bascule.
+
+```js
+import { createIntent, attempt, refreshIntent, reconcileFloat, routePayout, money } from '@leonelmaken/kinyan';
+const intent = createIntent({ amount: money('5000', 'XAF'), debitParty: [{ key: 'msisdn', value: '2376…' }] });
+await attempt(intent, camerpay);                    // principal
+const r = await attempt(intent, mycoolpay);          // refusé : la tentative CamerPay est encore ouverte
+const s = await refreshIntent(intent, { camerpay, mycoolpay });
+if (s.effect === 'FULFIL') livrer();                 // une seule fois
+for (const d of s.doublons) rembourser(d);           // double paiement détecté
+
+// Chaque jour : le total des wallets est-il couvert par l'argent réellement détenu chez tes PSP ?
+reconcileFloat({ wallets, psps: [{ name: 'camerpay', balance }, { name: 'mycoolpay', balance }] });
+routePayout(money('25000', 'XAF'), psps);           // retrait depuis le PSP qui a la liquidité, sans transfert manuel
+```
+
+Kinyan calcule et propose ; il ne déplace jamais l'argent lui-même.
+
 ## Le problème (2026)
 
 | Difficulté | Ce qui se passe | Ce que fait Kinyan |
@@ -67,6 +87,9 @@ Plusieurs serveurs : remplace `fileStore` par une table avec contrainte UNIQUE s
 | `src/mandate.mjs` | Mandats de paiement pour agents IA |
 | `src/adapters/gsma.mjs` | Traducteur pour **tout fournisseur conforme GSMA** |
 | `src/adapters/campay.mjs` | Traducteur CamPay (Cameroun) |
+| `src/adapters/camerpay.mjs` | Traducteur CamerPay, écrit d'après le SDK officiel (**pas encore testé sur un vrai compte**) |
+| `src/orchestrator.mjs` | Plusieurs PSP pour un paiement (principal + secours) sans double débit, doublons repérés et listés à rembourser |
+| `src/treasury.mjs` | Total des wallets contre soldes réels des PSP, choix du PSP qui paie un retrait, plan de rééquilibrage |
 | `src/adapters/notchpay.mjs` | Traducteur Notch Pay (signature `X-Notch-Signature` vérifiée) |
 | `src/verify.mjs` | Vérificateur « livrer / attendre / ne pas livrer », registre anti-réutilisation des reçus |
 | `apps/verifie/` | Petite page web prête à l'emploi pour le commerçant |
@@ -97,17 +120,19 @@ authorize(m, { amount: money('30000', 'XAF'), counterparty: 'ENEO', type: 'billp
 
 ## Preuves
 
-- `npm test` : 31 tests, dont un fournisseur GSMA simulé (réponse perdue puis nouvel essai = **1 seul débit**) et CamPay sur le crash-test (jeton expiré, réponse perdue, signature).
+- `npm test` : 43 tests, dont un fournisseur GSMA simulé (réponse perdue puis nouvel essai = **1 seul débit**) et CamPay sur le crash-test (jeton expiré, réponse perdue, signature).
 - `crash-test/` : intégration CamPay naïve **1/10, 134 950 FCFA perdus** ; intégration robuste **10/10, 0 FCFA**.
 
 ## Limites connues
 
+- Lecture des statuts : jusqu'à la v0.3, un statut « unsuccessful », « incomplete » ou « unpaid » était lu comme payé (recherche de sous-chaîne). Corrigé en v0.4 : « payé » seulement sur un mot exact connu, tout mot inconnu reste « en attente ». **Mets à jour.**
+- CamerPay : la signature des webhooks ne contient ni date ni identifiant d'événement, donc un vieux webhook peut être rejoué. Kinyan relit toujours le statut avant d'agir.
 - CamPay : le format de la signature des notifications, le refus des doublons de référence et la forme de l'historique ne sont pas documentés publiquement. Le traducteur prend l'hypothèse la plus prudente ; **à confirmer sur un compte démo**.
 - GSMA : écrit d'après la spécification 1.2. Chaque fournisseur peut avoir des variantes (authentification, chemins) : `paths` et `headers` sont configurables.
 - Kinyan ne donne aucun avis juridique et ne remplace ni l'agrément ni le KYC.
 
 ## Feuille de route
 
-Test sur compte CamPay Live · traducteurs MTN MoMo, M-Pesa, Wave et PI-SPI (API Business) · dialecte GSMA du crash-test · import des relevés fournisseurs (CSV) dans le registre · skill pour assistants IA (issu de `fintech-cemac`).
+Test sur compte Live (Notch Pay) · recherche par référence opérateur (celle du SMS du client) · traducteur My-CoolPay · traducteurs MTN MoMo, M-Pesa, Wave et PI-SPI (API Business) · dialecte GSMA du crash-test · import des relevés fournisseurs (CSV) dans le registre · skill pour assistants IA (issu de `fintech-cemac`).
 
 Licence MIT — Leonel Maken
