@@ -1,6 +1,6 @@
 {
   "name": "@leonelmaken/kinyan",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Vérifie qu'un paiement mobile money est vraiment arrivé, gère plusieurs PSP sans double débit et rapproche les wallets. CamPay, Notch Pay, CamerPay, GSMA. Zéro dépendance.",
   "keywords": ["mobile-money", "campay", "notchpay", "camerpay", "multi-psp", "failover", "reconciliation", "gsma", "paiement", "cameroun", "cemac", "momo", "orange-money", "webhook", "idempotence"],
   "type": "module",

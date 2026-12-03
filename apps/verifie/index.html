@@ -123,6 +123,9 @@
   #checks li.ok::before { content:"✓"; background:var(--ok); } #checks li.ko::before { content:"✕"; background:var(--no); }
   #checks b { color:var(--ink); font-weight:600; }
 
+  .legal { margin-top:34px; display:flex; gap:18px; justify-content:center; font-size:14px; }
+  .legal a { color:var(--ink-2); text-underline-offset:3px; }
+  .legal a:focus-visible { outline:2px solid var(--kola); outline-offset:2px; }
   @keyframes slam { 0% { opacity:0; transform:translate(-50%,-50%) rotate(-9deg) scale(2.3); }
                     60% { opacity:1; transform:translate(-50%,-50%) rotate(-7deg) scale(.94); }
                     100% { opacity:.94; transform:translate(-50%,-50%) rotate(-8deg) scale(1); } }
@@ -197,6 +200,7 @@
       </div>
     </form>
   </details>
+  <p class="legal"><a href="/confidentialite">Confidentialité</a><a href="/conditions">Conditions d'utilisation</a></p>
 </main>
 <script>
   const $ = id => document.getElementById(id);

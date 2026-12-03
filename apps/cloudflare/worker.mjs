@@ -88,7 +88,24 @@ function tooMany(ip) {
   return l.length > 30;
 }
 
+// Durées de conservation (affichées sur /confidentialite) : à changer ici ET sur la page.
+export const CONSERVATION = { releveJours: 90, recusJours: 395, webhooksJours: 90, statsJours: 400 };
+
+async function purger(env) {
+  const { q } = setup(env);
+  await ready;
+  const avant = j => `-${j} days`;
+  await q("DELETE FROM kinyan_releve WHERE at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1)", [avant(CONSERVATION.releveJours)]);
+  await q("DELETE FROM kinyan_receipts WHERE claimed_at < datetime('now', ?1)", [avant(CONSERVATION.recusJours)]);
+  await q("DELETE FROM kinyan_notes WHERE updated_at < datetime('now', ?1)", [avant(CONSERVATION.recusJours)]);
+  await q("DELETE FROM kinyan_webhooks WHERE received_at < datetime('now', ?1)", [avant(CONSERVATION.webhooksJours)]);
+  await q("DELETE FROM kinyan_stats WHERE day < date('now', ?1)", [avant(CONSERVATION.statsJours)]);
+}
+
 export default {
+  // Chaque nuit : on efface ce qui a dépassé sa durée de conservation.
+  async scheduled(_event, env, ctx) { ctx.waitUntil(purger(env)); },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     const mode = String(env.FOURNISSEUR || 'demo').toLowerCase();
@@ -168,13 +185,14 @@ export default {
       if (b.valider && colonnes && signature)                 // le gérant a validé le modèle proposé : on le retient
         await q('INSERT INTO kinyan_profils (signature, label, colonnes, valide_le) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (signature) DO UPDATE SET label = excluded.label, colonnes = excluded.colonnes, valide_le = excluded.valide_le',
           [signature, label, JSON.stringify(colonnes), now]);
-      // Conservation limitée : on ne garde pas les lignes de relevé au-delà de 90 jours.
-      await q("DELETE FROM kinyan_releve WHERE at < ?1", [new Date(Date.now() - 90 * 86400_000).toISOString()]);
+      // Conservation limitée : aucune ligne de relevé plus vieille que la durée affichée n'est importée.
+      const limite = new Date(Date.now() - CONSERVATION.releveJours * 86400_000).toISOString();
       const ins = env.DB.prepare(`INSERT INTO kinyan_releve (transaction_id, at, montant, devise, sens, type, doublon, importe_le)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
         ON CONFLICT (transaction_id) DO UPDATE SET importe_le = excluded.importe_le,
           doublon = CASE WHEN kinyan_releve.montant <> excluded.montant OR kinyan_releve.sens <> excluded.sens THEN 1 ELSE kinyan_releve.doublon | excluded.doublon END`);
-      const res = await env.DB.batch(rows.map(r => ins.bind(r.transactionId, r.at, toDecimal(r.amount), r.amount.currency, r.sens, r.type, r.doublon ? 1 : 0, now)));
+      const aGarder = rows.filter(r => r.at >= limite);
+      const res = aGarder.length ? await env.DB.batch(aGarder.map(r => ins.bind(r.transactionId, r.at, toDecimal(r.amount), r.amount.currency, r.sens, r.type, r.doublon ? 1 : 0, now))) : [];
       await count(q, 'releve_importe');
       const dates = rows.map(r => r.at).sort();
       return json(200, { statut: rec.statut, profil: rec.profil.label, controles, lignes: rows.length, recus: rows.filter(r => r.sens === 'recu').length, ignorees: ignored.length,

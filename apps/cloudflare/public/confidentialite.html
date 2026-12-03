@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confidentialité · Kinyan</title>
+<link rel="stylesheet" href="/legal.css">
+</head>
+<body>
+<main>
+  <a class="top" href="/"><svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="#2b55e6"/><path d="M7.5 13.5l3.6 3.6 7.4-8.2" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Kinyan</a>
+  <h1>Ce que Kinyan garde, et ce qu'il ne garde pas</h1>
+  <p class="maj">Mise à jour le 3 décembre 2026</p>
+
+  <div class="resume"><p>Kinyan garde le strict nécessaire pour dire si un paiement est arrivé : un identifiant de transaction, une date, un montant, une devise. Jamais le nom ni le numéro de téléphone de tes clients. Kinyan ne touche jamais à l'argent.</p></div>
+
+  <h2>Qui est responsable</h2>
+  <p>Kinyan est un service édité par Leonel Maken, développeur à Yaoundé (Cameroun). Contact : <a href="mailto:leonelmake1@gmail.com">leonelmake1@gmail.com</a>.</p>
+  <p>Le commerçant qui utilise Kinyan reste responsable des données de ses propres clients. Kinyan les traite pour son compte, seulement pour vérifier ses paiements, au sens de la loi camerounaise n° 2024/017 du 23 décembre 2024 sur la protection des données à caractère personnel.</p>
+
+  <h2>Ce qui est enregistré</h2>
+  <table>
+    <thead><tr><th>Donnée</th><th>Pourquoi</th><th>Combien de temps</th></tr></thead>
+    <tbody>
+      <tr><td>Lignes de relevé importées : ID de transaction, date, montant, devise, sens (reçu ou envoyé), type d'opération</td><td>Savoir si un paiement est bien arrivé sur le compte du commerçant</td><td>90 jours</td></tr>
+      <tr><td>Références déjà utilisées : référence, date, montant, nom de caisse s'il est saisi</td><td>Empêcher qu'un même reçu serve deux fois</td><td>13 mois</td></tr>
+      <tr><td>Notes de suivi : « refusé à telle heure », « en attente depuis »</td><td>Prévenir si un paiement refusé arrive finalement</td><td>13 mois</td></tr>
+      <tr><td>Notifications des services de paiement (identifiant de l'événement)</td><td>Bloquer une notification rejouée</td><td>90 jours</td></tr>
+      <tr><td>Modèles de relevés appris : les titres des colonnes</td><td>Reconnaître seul les prochains relevés du même modèle</td><td>Tant que le modèle sert</td></tr>
+      <tr><td>Compteurs par jour (visites, vérifications, imports)</td><td>Suivre l'usage du service ; aucune donnée personnelle</td><td>13 mois</td></tr>
+    </tbody>
+  </table>
+  <p>Ce qui a dépassé sa durée est effacé automatiquement chaque nuit.</p>
+
+  <h2>Ce qui n'est jamais enregistré</h2>
+  <ul>
+    <li>Les noms et numéros de téléphone qui figurent sur un relevé. Pour un relevé PDF, ils sont retirés sur ton téléphone avant tout envoi. Pour un fichier CSV, ils sont lus puis ignorés.</li>
+    <li>Le fichier du relevé lui-même.</li>
+    <li>Les enregistrements de voix : la dictée est transcrite puis oubliée.</li>
+    <li>Ton adresse IP : elle sert quelques minutes, en mémoire, à bloquer les essais en rafale.</li>
+    <li>Tes codes : le code boutique reste dans ton navigateur le temps de la session ; côté serveur, les codes sont des secrets que personne ne peut relire.</li>
+  </ul>
+
+  <h2>L'intelligence artificielle</h2>
+  <p>Kinyan utilise l'IA de Cloudflare (Workers AI) pour deux choses seulement : comprendre un ID dicté à voix haute, et proposer comment lire un modèle de relevé inconnu. Dans ce second cas, l'IA ne reçoit que les titres des colonnes et le type des cases (« date », « nombre »), jamais un montant ni un nom. L'IA ne décide jamais qu'un paiement est valable.</p>
+
+  <h2>Où sont les données</h2>
+  <p>Kinyan fonctionne sur Cloudflare. La base de données est hébergée en Europe de l'Ouest. Les journaux techniques de Cloudflare (adresse des pages, heure, erreurs) sont conservés quelques jours pour corriger les pannes. La loi camerounaise encadre l'hébergement de données hors du Cameroun : Kinyan se déclarera auprès de l'Autorité de protection des données à caractère personnel dès que celle-ci recevra les déclarations.</p>
+
+  <h2>Tes droits</h2>
+  <p>Tu peux demander quelles données Kinyan garde sur ton compte, les faire corriger ou effacer, en écrivant à <a href="mailto:leonelmake1@gmail.com">leonelmake1@gmail.com</a>. Réponse sous 30 jours. Un client d'un commerçant s'adresse d'abord à ce commerçant, qui transmet si besoin.</p>
+
+  <h2>Sécurité</h2>
+  <ul>
+    <li>Connexion chiffrée (HTTPS) sur toutes les pages.</li>
+    <li>Import réservé au code gérant, vérification réservée au code boutique.</li>
+    <li>Un relevé retouché, réenregistré ou scanné est refusé.</li>
+    <li>En cas de fuite de données, les commerçants concernés sont prévenus sans délai.</li>
+  </ul>
+
+  <div class="pied"><a href="/">Vérifier un paiement</a><a href="/conditions">Conditions d'utilisation</a></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,23 @@
+@font-face { font-family: "Bricolage"; src: url(/fonts/bricolage.woff2) format("woff2-variations"), url(/fonts/bricolage.woff2) format("woff2");
+             font-weight: 200 800; font-stretch: 75% 100%; font-display: swap; }
+:root { --paper:#edf1f6; --ink:#0f1f3d; --ink-2:#55627a; --line:#cfd8e4; --blue:#2b55e6; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font:400 17px/1.6 "Bricolage", system-ui, sans-serif; }
+main { max-width:680px; margin:0 auto; padding:28px 20px 64px; }
+a { color:var(--blue); text-underline-offset:3px; }
+a:focus-visible { outline:2.5px solid var(--blue); outline-offset:2px; border-radius:3px; }
+.top { display:flex; align-items:center; gap:9px; font-weight:700; margin-bottom:30px; text-decoration:none; color:var(--ink); }
+h1 { font-size:clamp(34px, 9vw, 46px); line-height:.95; font-weight:800; font-stretch:80%; letter-spacing:-.02em; margin:0 0 10px; }
+.maj { color:var(--ink-2); margin:0 0 30px; font-size:15px; }
+.resume { background:#fff; border-radius:12px; padding:18px 20px; margin-bottom:30px; box-shadow:0 1px 0 var(--line); }
+.resume p { margin:0; }
+h2 { font-size:22px; font-weight:750; font-stretch:90%; margin:36px 0 8px; letter-spacing:-.01em; }
+p, li { max-width:64ch; }
+ul { padding-left:22px; }
+li { margin:5px 0; }
+table { width:100%; border-collapse:collapse; font-size:15px; background:#fff; border-radius:12px; overflow:hidden; box-shadow:0 1px 0 var(--line); }
+th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { font-weight:650; background:#f6f8fb; }
+tr:last-child td { border-bottom:0; }
+.pied { margin-top:44px; padding-top:18px; border-top:1px solid var(--line); font-size:15px; color:var(--ink-2); display:flex; gap:18px; flex-wrap:wrap; }
+@media (max-width:520px) { table, tbody, tr, td { display:block; } thead { display:none; } td { border:0; padding:4px 14px; } tr { padding:10px 0; border-bottom:1px solid var(--line); } td:first-child { font-weight:700; padding-top:10px; } }

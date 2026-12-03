@@ -8,6 +8,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": "public" },
   "ai": { "binding": "AI" },
+  "triggers": { "crons": ["23 2 * * *"] },
   "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
   "vars": { "FOURNISSEUR": "demo", "AGE_MAX_HEURES": "72" },
   "d1_databases": [
