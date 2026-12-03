@@ -4,19 +4,37 @@
 // Prudence : un SMS peut être imité (faux expéditeur). Un paiement connu seulement par SMS ne vaut « payé »
 // que sous un plafond fixé par le commerçant ; au-dessus, il faut le relevé. Le relevé, quand il arrive,
 // confirme le SMS ; s'il le contredit, l'ID est marqué en double et Kinyan refuse.
-// Formats écrits d'après les SMS MTN MoMo et Orange Money courants : à confirmer avec de vrais SMS.
+// MTN MoMo et alerte UBA : calés sur de vrais SMS (déc. 2026). Orange Money : format courant, à confirmer.
 import { parseAmount, toMoney, canonicalId } from './statement-csv.mjs';
 
 // Expéditeurs reconnus. Un SMS d'un autre expéditeur (un numéro ordinaire) est ignoré.
 const EXPEDITEURS = [
-  { operateur: 'mtn', re: /^(mobile\s*money|momo|mtn\s*momo|mtnmomo|mtn mobile money|mtn)$/i },
+  { operateur: 'mtn', re: /^(mobile\s*money|momo|mtn\s*momo|mtnmomo|mtn mobile money|mtn|mtn\s*cameroon)$/i },
   { operateur: 'orange', re: /^(orange\s*money|orangemoney|om|orange)$/i },
+  { operateur: 'uba', re: /^(uba|uba\s*cameroon|ubacameroon)$/i, banque: true },
 ];
 const RECU = /(vous\s+avez\s+re[cç]u|re[cç]u\s+de|avez\s+re[cç]u|you\s+have\s+received|received\s+\d|d[ée]p[ôo]t\s+(?:de|re[cç]u)|cr[ée]dit[ée]\s+de)/i;
 const ENVOYE = /(vous\s+avez\s+(?:envoy[ée]|transf[ée]r[ée]|pay[ée]|retir[ée])|transfert\s+de\s+[\d\s.,]+\s*(?:f\s?cfa|fcfa|xaf)\s+(?:vers|[àa])|retrait|you\s+have\s+(?:sent|paid|withdrawn)|paiement\s+(?:de|effectu))/i;
 const MONTANT = /(\d[\d\s.,  ]*)\s*(f\s?cfa|fcfa|xaf)/gi;
 // ID : « ID de transaction : 20014285682 », « Transaction Id: 20014285682 », « Ref: MP231203.1530.A12345 »
-const ID = /(?:id\s*(?:de\s*)?(?:la\s*)?transaction|transaction\s*id|id\s*transaction|txn\s*id|r[ée]f(?:[ée]rence)?|trans\.?\s*id|\bid)\s*[:#.]?\s*([A-Z0-9][A-Z0-9.\-]{5,29})/i;
+const ID = /(?:financial\s+transaction\s+id|id\s*(?:de\s*)?(?:la\s*)?transaction|transaction\s*id|id\s*transaction|txn\s*id|r[ée]f(?:[ée]rence)?|trans\.?\s*id|\bid)\s*[:#.]?\s*([A-Z0-9][A-Z0-9.\-]{5,29})/i;
+
+// Alerte bancaire UBA (vraie forme observée) :
+//   « CREDIT|DEBIT Amount: XAF1,010.00 Account: 110XXXXXXX71 Desc: B2W/300120040432617/2376…/MTNMONEYCM Date: … Bal: … »
+// Pas d'« ID de transaction » : on prend la première référence de 10 chiffres ou plus de « Desc » qui n'est pas un numéro de téléphone.
+function alerteBanque(t, op, receivedStamp) {
+  const sens = /^\s*credit\b/i.test(t) ? 'recu' : /^\s*debit\b/i.test(t) ? 'envoye' : null;
+  if (!sens) return { ok: false, raison: "pas une alerte de crédit ou de débit" };
+  const am = /amount\s*:\s*(XAF|FCFA)\s*([\d.,\s]+)/i.exec(t);
+  const a = am && parseAmount(am[2]);
+  if (!a) return { ok: false, raison: 'montant introuvable' };
+  const desc = (/desc\s*:\s*(.+?)(?:\s+date\s*:|$)/i.exec(t) || [])[1] || '';
+  const ref = (desc.match(/\d{10,}/g) || []).find(x => !/^237\d{9}$/.test(x));
+  if (!ref) return { ok: false, raison: 'référence introuvable' };
+  let amount; try { amount = toMoney(a.value, 'XAF'); } catch { return { ok: false, raison: 'montant illisible' }; }
+  const ms = Number(receivedStamp);
+  return { ok: true, operateur: op.operateur, sens, amount, transactionId: canonicalId(ref), at: new Date(Number.isFinite(ms) && ms > 1e12 ? ms : Date.now()).toISOString() };
+}
 
 export function parseSmsPaiement({ from, text, receivedStamp } = {}) {
   const exp = String(from ?? '').trim();
@@ -24,6 +42,7 @@ export function parseSmsPaiement({ from, text, receivedStamp } = {}) {
   if (!op) return { ok: false, raison: 'expéditeur inconnu' };
   const t = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (t.length < 20 || t.length > 1000) return { ok: false, raison: 'SMS trop court ou trop long' };
+  if (op.banque) return alerteBanque(t, op, receivedStamp);
   const r = RECU.test(t), e = ENVOYE.test(t);
   if (r === e) return { ok: false, raison: r ? 'SMS ambigu (reçu et envoyé)' : "pas un SMS de paiement" };
   const idm = ID.exec(t);

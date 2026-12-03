@@ -36,3 +36,25 @@ test('faux expéditeur, publicité, SMS sans ID : ignorés', () => {
   assert.equal(parseSmsPaiement({ from: 'MTN', text: 'Profitez de 2 Go pour 500 FCFA ce week-end avec MTN, composez *123#' }).ok, false);
   assert.equal(parseSmsPaiement({ from: 'MobileMoney', text: 'Vous avez recu 15 000 FCFA de CLIENT TEST, merci.' }).ok, false);
 });
+
+// Vrais SMS (déc. 2026), nom et numéros remplacés.
+test('vrai SMS MTN MoMo : 100 XAF reçus, « Financial Transaction Id »', () => {
+  const r = parseSmsPaiement({ from: 'MobileMoney', receivedStamp: T,
+    text: "Vous avez recu 100 XAF de CLIENT TEST (237600000000) sur votre compte mobile money à 2026-12-03 13:52:56. Message de l'expéditeur: 1. Votre nouveau solde: 1178 XAF. FRAIS: FCFA 0. Financial Transaction Id: 20049699050." });
+  assert.equal(r.ok, true);
+  assert.equal(r.sens, 'recu');
+  assert.equal(r.amount.minor, 100n);
+  assert.equal(r.transactionId, '20049699050');
+});
+
+test('vraie alerte UBA : débit vers MoMo, référence prise dans Desc', () => {
+  const r = parseSmsPaiement({ from: 'UBA', receivedStamp: T,
+    text: 'DEBIT \n Amount: XAF1,010.00 \n Account: 110XXXXXXX00 \n Desc: B2W/300120040432617/237600000000/MTNMONEYCM \n Date: 02-12-2026 20:36:20 \n Bal: XAF7,003,664.00 .' });
+  assert.equal(r.ok, true);
+  assert.equal(r.sens, 'envoye');
+  assert.equal(r.amount.minor, 1010n);
+  assert.equal(r.transactionId, '300120040432617');
+  const c = parseSmsPaiement({ from: 'UBA', text: 'CREDIT Amount: XAF25,000.00 Account: 110XXXXXXX00 Desc: TRF/400123456789012/CLIENT TEST Date: 03-12-2026 09:00:00 Bal: XAF100,000.00' });
+  assert.equal(c.sens, 'recu');
+  assert.equal(c.amount.minor, 25000n);
+});
