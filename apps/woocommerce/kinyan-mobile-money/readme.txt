@@ -4,7 +4,7 @@ Tags: mobile money, mtn momo, orange money, cameroon, payment
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.4.0
+Stable tag: 0.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -16,8 +16,8 @@ In Cameroon and across the CFA franc zone, many online shops take Mobile Money p
 
 Kinyan Mobile Money adds a payment method to your checkout:
 
-1. The customer sees the exact amount and your MTN MoMo or Orange Money number.
-2. They pay from their phone, then paste the transaction ID from their confirmation SMS and type the last 4 digits of the number they paid from.
+1. The customer sees the exact amount and your MTN MoMo and/or Orange Money number, with buttons to copy the amount and the number and to open their phone dialer on the right code (*126#, #150#, or the code you set for your country).
+2. They pay from their phone, then paste the transaction ID, or their whole confirmation SMS (the ID is found in it), and type the last 4 digits of the number they paid from.
 3. Kinyan checks on your own account that the money arrived, for the right amount, from that number, and that this ID was never used before.
 
 * **Paid**: the order moves to Processing automatically.
@@ -76,6 +76,11 @@ With real-time SMS, payments are confirmed through the phone that receives your 
 Not yet. Refund the customer from your Mobile Money account, then mark the order as refunded in WooCommerce.
 
 == Changelog ==
+
+= 0.5.0 =
+* Buttons to copy the amount and the number, and to open the dialer on the MTN MoMo or Orange Money code.
+* Dial codes can be changed, for Orange Money or MTN outside Cameroon.
+* The customer can paste the whole confirmation SMS: the transaction ID is taken out of it (MTN, Orange Money, bank references).
 
 = 0.4.0 =
 * Re-checks run with Action Scheduler (WooCommerce) instead of plain WP-Cron.

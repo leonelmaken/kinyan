@@ -65,3 +65,16 @@ export function parseSmsPaiement({ from, text, receivedStamp } = {}) {
   const tel = r ? TEL.exec(t.slice(ancre)) : null;
   return { ok: true, operateur: op.operateur, sens: r ? 'recu' : 'envoye', amount, transactionId, at, payeur4: tel ? tel[1].slice(-4) : null };
 }
+
+// Le client (ou le caissier) colle le SMS ENTIER au lieu de recopier l'ID : on en tire l'ID de transaction.
+// MTN (« Financial Transaction Id: 20049699050 »), Orange (« ID transaction: CI261203.1530.A12345 »), banque (« Ref: … »).
+// Même règle, recopiée telle quelle dans la page de caisse et dans l'extension WooCommerce (JS et PHP).
+export function idDepuisTexte(texte) {
+  const t = String(texte ?? '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  const m = /(?:financial\s+transaction\s+id|transaction\s*id|id\s*(?:de\s*)?(?:la\s*)?transaction|txn\s*id|trans\.?\s*id|r[ée]f(?:[ée]rence)?)\s*[:#.]?\s*([A-Z0-9][A-Z0-9.\-]{5,29})/i.exec(t);
+  if (m) return m[1].replace(/[.\-]+$/, '');
+  if (t.length <= 40 && !/\s/.test(t)) return t;                       // déjà un ID
+  const nums = (t.match(/\d{9,15}/g) || []).filter(n => !/^(?:237)?6\d{8}$/.test(n));
+  return nums[0] || '';
+}

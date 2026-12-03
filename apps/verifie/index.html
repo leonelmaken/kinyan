@@ -182,9 +182,13 @@
     <div class="scan" aria-hidden="true"></div>
     <div class="row">
       <label for="ref" id="refLabel">Référence du paiement</label>
-      <div class="money"><input id="ref" required minlength="4" maxlength="80" placeholder="MP261201.1530.A12345" autocapitalize="characters" spellcheck="false">
+      <div class="money"><input id="ref" required minlength="4" maxlength="600" placeholder="MP261201.1530.A12345" autocapitalize="characters" spellcheck="false">
         <button type="button" class="mic" id="mic" aria-label="Dicter l'ID" title="Dicter l'ID"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
       <div id="voixMsg" class="voix" aria-live="polite"></div>
+    </div>
+    <div class="row" id="payeurRow" hidden>
+      <label for="payeur">4 derniers chiffres du numéro du client <span style="font-weight:400">(facultatif)</span></label>
+      <input id="payeur" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="1234" style="max-width:9em">
     </div>
     <div class="row">
       <label for="montant">Montant que tu attends</label>
@@ -289,6 +293,25 @@
   $('demo').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') { $('ref').value = e.target.textContent; $('f').requestSubmit(); } });
   try { $('code').value = sessionStorage.getItem('kinyan-code' + BASE) || ''; } catch {}
 
+  // Le client montre ou transfère son SMS : on peut le coller en entier, l'ID en est tiré.
+  // Même règle que idDepuisTexte() (src/sms.mjs) et l'extension WooCommerce.
+  const idDepuisTexte = texte => {
+    const t = String(texte ?? '').replace(/\s+/g, ' ').trim();
+    if (!t) return '';
+    const m = /(?:financial\s+transaction\s+id|transaction\s*id|id\s*(?:de\s*)?(?:la\s*)?transaction|txn\s*id|trans\.?\s*id|r[ée]f(?:[ée]rence)?)\s*[:#.]?\s*([A-Z0-9][A-Z0-9.\-]{5,29})/i.exec(t);
+    if (m) return m[1].replace(/[.\-]+$/, '');
+    if (t.length <= 40 && !/\s/.test(t)) return t;
+    return (t.match(/\d{9,15}/g) || []).filter(n => !/^(?:237)?6\d{8}$/.test(n))[0] || '';
+  };
+  $('ref').addEventListener('input', () => {
+    const v = $('ref').value;
+    if (v.trim().length <= 40) return;                // un ID tapé à la main : on n'y touche pas
+    const id = idDepuisTexte(v);
+    $('voixMsg').textContent = id ? `ID tiré du SMS : ${id}` : "Aucun ID trouvé dans ce texte. Colle le SMS reçu après le paiement.";
+    if (id) $('ref').value = id;
+  });
+  if (BASE.startsWith('/api/b/')) $('payeurRow').hidden = false;
+
   $('f').addEventListener('submit', async e => {
     e.preventDefault();
     const f = $('f'), st = $('stamp'), res = $('res'), go = $('go');
@@ -298,7 +321,7 @@
     try {
       try { sessionStorage.setItem('kinyan-code' + BASE, $('code').value); } catch {}
       const http = await fetch(BASE + '/verifier', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ reference: $('ref').value, montant: $('montant').value.replace(/\s/g, ''), devise: $('devise').value, code: $('code').value }) });
+        body: JSON.stringify({ reference: $('ref').value, montant: $('montant').value.replace(/\s/g, ''), devise: $('devise').value, code: $('code').value, payeur: $('payeur').value.replace(/\D/g, '') }) });
       r = await http.json();
     } catch { r = { verdict: 'ATTENDRE', raison: "Pas de connexion avec l'outil. Ne livre pas encore." }; }
     const v = STAMP[r.verdict] ? r.verdict : 'NE_PAS_LIVRER';

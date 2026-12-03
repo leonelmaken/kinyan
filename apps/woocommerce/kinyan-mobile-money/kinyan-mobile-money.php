@@ -3,7 +3,7 @@
  * Plugin Name:       Kinyan Mobile Money
  * Plugin URI:        https://github.com/leonelmaken/kinyan
  * Description:       Verified MTN MoMo and Orange Money payments for WooCommerce. The customer pays from their phone and pastes the transaction ID from their SMS; the order is confirmed only once Kinyan sees the money on the merchant's account. Never on a screenshot.
- * Version:           0.4.0
+ * Version:           0.5.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Requires Plugins:  woocommerce
@@ -19,7 +19,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'KINYAN_MM_VERSION', '0.4.0' );
+define( 'KINYAN_MM_VERSION', '0.5.0' );
 define( 'KINYAN_MM_FILE', __FILE__ );
 
 // Compatible with High-Performance Order Storage and the block-based checkout.

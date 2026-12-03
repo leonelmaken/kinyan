@@ -41,11 +41,11 @@ final class Kinyan_Blocks extends AbstractPaymentMethodType {
 	public function get_payment_method_data() {
 		$g     = $this->gateway();
 		$total = WC()->cart ? WC()->cart->get_total( 'edit' ) : 0;
-		$c     = $g ? $g->instructions( $total ) : array( 'amount' => '0', 'lines' => array(), 'holder' => '' );
+		$c     = $g ? $g->instructions( $total ) : array( 'amount' => '0', 'operators' => array(), 'holder' => '' );
 		return array(
 			'title'       => $g ? $g->title : 'Mobile Money',
 			'description' => $g ? $g->description : '',
-			'lines'       => $c['lines'],
+			'operators'   => $c['operators'],
 			'holder'      => $c['holder'],
 			'supports'    => array( 'products' ),
 		);

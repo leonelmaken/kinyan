@@ -79,6 +79,18 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 				'description' => __( 'Leave empty if you do not accept Orange Money.', 'kinyan-mobile-money' ),
 				'placeholder' => '69X XX XX XX',
 			),
+			'ussd_mtn'    => array(
+				'title'       => __( 'MTN MoMo code to dial', 'kinyan-mobile-money' ),
+				'type'        => 'text',
+				'default'     => '*126#',
+				'description' => __( 'Shown to the customer with a button that opens their phone dialer. Cameroon: *126#.', 'kinyan-mobile-money' ),
+			),
+			'ussd_om'     => array(
+				'title'       => __( 'Orange Money code to dial', 'kinyan-mobile-money' ),
+				'type'        => 'text',
+				'default'     => '#150#',
+				'description' => __( 'Cameroon: #150#. Change it if your Orange Money is in another country.', 'kinyan-mobile-money' ),
+			),
 			'nom_compte'  => array(
 				'title'       => __( 'Account holder name', 'kinyan-mobile-money' ),
 				'type'        => 'text',
@@ -160,20 +172,27 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 		return (string) (int) round( (float) $total );
 	}
 
-	/** Payment instructions, shared by the classic and the block checkout. */
+	/** A USSD code as a tel: link (# must be encoded, or the dialer drops everything after it). */
+	public static function tel_link( $code ) {
+		$code = preg_replace( '/[^0-9*#]/', '', (string) $code );
+		return '' === $code ? '' : 'tel:' . str_replace( '#', '%23', $code );
+	}
+
+	/** Payment instructions, shared by the classic and the block checkout: one entry per operator the store accepts. */
 	public function instructions( $total ) {
-		$lines = array();
-		$mtn   = trim( $this->get_option( 'numero_mtn' ) );
-		$om    = trim( $this->get_option( 'numero_om' ) );
-		if ( '' !== $mtn ) {
-			/* translators: %s: MTN MoMo phone number */
-			$lines[] = sprintf( __( 'MTN MoMo: send to %s (dial *126#)', 'kinyan-mobile-money' ), $mtn );
+		$ops = array();
+		foreach ( array(
+			array( 'MTN MoMo', 'numero_mtn', 'ussd_mtn', '*126#' ),
+			array( 'Orange Money', 'numero_om', 'ussd_om', '#150#' ),
+		) as $o ) {
+			$number = trim( $this->get_option( $o[1] ) );
+			if ( '' === $number ) {
+				continue;
+			}
+			$code  = preg_replace( '/[^0-9*#]/', '', (string) $this->get_option( $o[2], $o[3] ) );
+			$ops[] = array( 'name' => $o[0], 'number' => $number, 'ussd' => $code, 'tel' => self::tel_link( $code ) );
 		}
-		if ( '' !== $om ) {
-			/* translators: %s: Orange Money phone number */
-			$lines[] = sprintf( __( 'Orange Money: send to %s (dial #150#)', 'kinyan-mobile-money' ), $om );
-		}
-		return array( 'amount' => self::amount( $total ), 'lines' => $lines, 'holder' => trim( $this->get_option( 'nom_compte' ) ) );
+		return array( 'amount' => self::amount( $total ), 'operators' => $ops, 'holder' => trim( $this->get_option( 'nom_compte' ) ) );
 	}
 
 	public function payment_fields() {
@@ -182,17 +201,23 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 			echo wp_kses_post( wpautop( $this->description ) );
 		}
 		/* translators: %s: amount in CFA francs */
-		echo '<p><strong>' . esc_html( sprintf( __( 'Exact amount to send: %s FCFA', 'kinyan-mobile-money' ), number_format_i18n( (int) $c['amount'] ) ) ) . '</strong></p><ul>';
-		foreach ( $c['lines'] as $line ) {
-			echo '<li>' . esc_html( $line ) . '</li>';
+		echo '<p><strong>' . esc_html( sprintf( __( 'Exact amount to send: %s FCFA', 'kinyan-mobile-money' ), number_format_i18n( (int) $c['amount'] ) ) ) . '</strong></p><ul class="kinyan-operators">';
+		foreach ( $c['operators'] as $op ) {
+			/* translators: 1: operator name, 2: phone number */
+			echo '<li>' . esc_html( sprintf( __( '%1$s: send to %2$s', 'kinyan-mobile-money' ), $op['name'], $op['number'] ) );
+			if ( $op['tel'] ) {
+				/* translators: %s: USSD code such as *126# */
+				echo ' <a class="button" href="' . esc_url( $op['tel'], array( 'tel' ) ) . '">' . esc_html( sprintf( __( 'Dial %s', 'kinyan-mobile-money' ), $op['ussd'] ) ) . '</a>';
+			}
+			echo '</li>';
 		}
 		echo '</ul>';
 		if ( $c['holder'] ) {
 			/* translators: %s: account holder name */
 			echo '<p>' . esc_html( sprintf( __( 'Account holder: %s', 'kinyan-mobile-money' ), $c['holder'] ) ) . '</p>';
 		}
-		echo '<p class="form-row form-row-wide"><label for="kinyan_reference">' . esc_html__( 'Transaction ID (in your confirmation SMS)', 'kinyan-mobile-money' ) . ' <span class="required">*</span></label>';
-		echo '<input id="kinyan_reference" name="kinyan_reference" type="text" class="input-text" autocomplete="off" maxlength="40" placeholder="20014285682"></p>';
+		echo '<p class="form-row form-row-wide"><label for="kinyan_reference">' . esc_html__( 'Transaction ID, or paste your whole confirmation SMS', 'kinyan-mobile-money' ) . ' <span class="required">*</span></label>';
+		echo '<input id="kinyan_reference" name="kinyan_reference" type="text" class="input-text" autocomplete="off" maxlength="600" placeholder="20014285682"></p>';
 		echo '<p class="form-row form-row-wide"><label for="kinyan_payer">' . esc_html__( 'Last 4 digits of the number you paid from', 'kinyan-mobile-money' ) . ' <span class="required">*</span></label>';
 		echo '<input id="kinyan_payer" name="kinyan_payer" type="text" class="input-text" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="1234"></p>';
 	}
@@ -200,6 +225,31 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 	/** One message for every refusal: the customer must not learn whether an ID exists or how much it was. */
 	public static function neutral_refusal() {
 		return __( 'This payment could not be matched to your order. Check the transaction ID, the last 4 digits of your number and the amount sent. If you have paid, contact the store.', 'kinyan-mobile-money' );
+	}
+
+	/**
+	 * The customer may paste the whole SMS: take the transaction ID out of it.
+	 * Same rule as idDepuisTexte() in Kinyan (src/sms.mjs) and in assets/blocks.js.
+	 */
+	public static function id_from_text( $text ) {
+		$t = trim( preg_replace( '/\s+/u', ' ', (string) $text ) );
+		if ( '' === $t ) {
+			return '';
+		}
+		if ( preg_match( '/(?:financial\s+transaction\s+id|transaction\s*id|id\s*(?:de\s*)?(?:la\s*)?transaction|txn\s*id|trans\.?\s*id|r[ée]f(?:[ée]rence)?)\s*[:#.]?\s*([A-Z0-9][A-Z0-9.\-]{5,29})/iu', $t, $m ) ) {
+			return rtrim( $m[1], '.-' );
+		}
+		if ( strlen( $t ) <= 40 && false === strpos( $t, ' ' ) ) {
+			return $t;
+		}
+		if ( preg_match_all( '/\d{9,15}/', $t, $all ) ) {
+			foreach ( $all[0] as $n ) {
+				if ( ! preg_match( '/^(?:237)?6\d{8}$/', $n ) ) {
+					return $n;
+				}
+			}
+		}
+		return '';
 	}
 
 	public static function clean( $ref ) {
@@ -214,7 +264,7 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 
 	private static function posted_reference() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- the checkout nonce is verified by WooCommerce.
-		return isset( $_POST['kinyan_reference'] ) ? self::clean( sanitize_text_field( wp_unslash( $_POST['kinyan_reference'] ) ) ) : '';
+		return isset( $_POST['kinyan_reference'] ) ? self::clean( self::id_from_text( sanitize_text_field( wp_unslash( $_POST['kinyan_reference'] ) ) ) ) : '';
 	}
 
 	public function validate_fields() {
