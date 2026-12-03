@@ -28,6 +28,8 @@ Kinyan never receives, holds or moves money. It reads your own account (your Mob
 
 Works with the classic checkout and the block-based checkout. Compatible with High-Performance Order Storage.
 
+Kinyan is an independent open source project. It is not affiliated with, endorsed by or sponsored by MTN, Orange or any mobile network operator or bank. MTN MoMo and Orange Money are trademarks of their respective owners.
+
 == External services ==
 
 This plugin relies on the Kinyan service, operated by Leonel Maken at https://verifie.leonelmaken.com, to check payments. It is required for the plugin to work.
