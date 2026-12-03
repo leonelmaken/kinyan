@@ -1,0 +1,8 @@
+Kinyan 0.12.0 : un espace par boutique, audit de sécurité et corrections
+
+Inscription sans e-mail (lien /b/<id> + deux codes), codes stockés en empreinte HMAC (sel + KINYAN_PEPPER), données séparées par boutique, blocage après codes faux par connexion (10/15 min) et par espace (200/15 min). API documentée pour les autres applications.
+
+Audit : gitleaks (0 fuite), semgrep règles officielles JS/HTML (20 alertes de style ou faux positifs), 18 scénarios d'attaque. Corrigé : démo « usable » par un visiteur, blocage de toute la caisse par un inconnu, en-têtes absents sur les fichiers statiques, modèle CSV inversé (chaîne des soldes). 72 tests.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01QMk1GMUqhhoEW5z6eR7bNW

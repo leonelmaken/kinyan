@@ -19,6 +19,7 @@ const COLS = {
   currency: ['currency', 'devise', 'target currency', 'monnaie'],
   direction: ['direction', 'sens'],
   status: ['status', 'etat', 'statut'],
+  balance: ['running balance', 'balance', 'solde', 'solde apres operation', 'nouveau solde'],
 };
 const DONE = new Set(['completed', 'complete', 'termine', 'completee', 'complete e', 'reussi', 'reussie', 'success', 'successful', 'succeeded', 'paid', 'paye', 'settled', 'effectue', 'executed', 'booked', 'comptabilise']);
 const TZ = { utc: 0, gmt: 0, wat: 60, cet: 60, cest: 120, bst: 60, est: -300, edt: -240, cst: -360, cdt: -300, pst: -480, pdt: -420, mst: -420, mdt: -360 };
@@ -139,6 +140,8 @@ export function parseCsvStatement(text, { defaultCurrency = 'XAF', offset = 0, c
     try { amount = a ? toMoney(a.value, currency) : null; } catch { amount = null; }
     if (!id || !at || !amount || +a.value === 0) { ignored.push({ id, raison: 'ligne incomplète' }); continue; }
     const row = { transactionId: id, at, type: sens === 'recu' ? 'Reçu' : 'Envoyé', sens, amount };
+    const sb = parseAmount(cell(r, 'balance'));
+    if (sb) { try { const m = toMoney(sb.value, currency); row.solde = sb.neg ? -m.minor : m.minor; } catch { /* solde illisible : pas de contrôle */ } }
     // Même ID sur deux lignes : on ne sait pas laquelle croire, Kinyan refusera de dire « payé ».
     if (seen.has(id)) { seen.get(id).doublon = true; row.doublon = true; }
     seen.set(id, row);
@@ -168,4 +171,22 @@ export function csvApercuAnonyme(text) {
     return 'TEXTE';
   };
   return { entete: rows[at] || [], types: rows.slice(at + 1, at + 4).map(r => r.map(type)) };
+}
+
+// Chaîne des soldes d'un CSV : solde(n) = solde(n-1) ± montant, dans l'ordre du fichier ou l'ordre inverse.
+// Renvoie null si le fichier n'a pas de soldes exploitables, sinon le nombre de ruptures dans le meilleur sens.
+export function ruptureSoldesCsv(rows) {
+  const avec = rows.filter(r => typeof r.solde === 'bigint' && !r.doublon);
+  if (avec.length < 2 || avec.length < rows.length * 0.9) return null;
+  const essai = liste => {
+    let n = 0;
+    for (let i = 1; i < liste.length; i++) {
+      const a = liste[i - 1], b = liste[i];
+      if (a.amount.currency !== b.amount.currency) continue;
+      const delta = b.sens === 'recu' ? b.amount.minor : -b.amount.minor;
+      if (b.solde !== a.solde + delta) n++;
+    }
+    return n;
+  };
+  return Math.min(essai(avec), essai([...avec].reverse()));
 }

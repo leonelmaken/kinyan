@@ -10,7 +10,7 @@
 // Une retouche faite à la main casse presque toujours la chaîne. Ce n'est pas une preuve absolue :
 // un faussaire patient peut tout recalculer. C'est pourquoi l'import reste réservé au code gérant.
 import { parseMomoStatement } from './statement.mjs';
-import { parseCsvStatement } from './statement-csv.mjs';
+import { parseCsvStatement, ruptureSoldesCsv } from './statement-csv.mjs';
 
 export const STATUTS = Object.freeze({ CONFORME: 'CONFORME', DOUTEUX: 'DOUTEUX', NON_RECONNU: 'NON_RECONNU', ILLISIBLE: 'ILLISIBLE' });
 
@@ -98,6 +98,9 @@ function controleCsv(profil, text, opts) {
     controles.push(ctl('Colonnes reconnues', true, r.format));
     controles.push(ctl('Lignes lues', rows.length > 0 && r.ignored.filter(x => x.raison === 'ligne incomplète').length <= total * 0.1,
       `${rows.length} opération(s), ${r.ignored.length} écartée(s) (en attente, annulées ou incomplètes)`));
+    const ruptures = ruptureSoldesCsv(rows);
+    if (ruptures !== null) controles.push(ctl('Soldes cohérents ligne à ligne', ruptures === 0,
+      ruptures ? `${ruptures} rupture(s) : montants, sens ou colonnes mal lus` : 'chaque solde = solde précédent ± montant'));
     const doublons = rows.filter(x => x.doublon).length;
     controles.push(ctl('Pas d\'ID en double', doublons === 0, doublons ? `${doublons} ligne(s) partagent un ID : elles ne compteront pas` : 'chaque ID est unique'));
     if (!profil.eprouve) controles.push(ctl('Modèle éprouvé sur un vrai fichier', true, profil.id === 'csv-appris' ? 'appris avec l\'IA et validé par le gérant' : 'pas encore : construit d\'après la documentation officielle'));

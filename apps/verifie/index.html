@@ -123,6 +123,17 @@
   #checks li.ok::before { content:"✓"; background:var(--ok); } #checks li.ko::before { content:"✕"; background:var(--no); }
   #checks b { color:var(--ink); font-weight:600; }
 
+  .boutique { margin:-14px 0 10px; font-weight:700; color:var(--kola); font-size:17px; }
+  .boutique:empty { display:none; }
+  #insc { padding:0 18px 18px; display:grid; gap:12px; }
+  #insc p { margin:0; font-size:14.5px; color:var(--ink-2); }
+  #insc label { font-size:14.5px; font-weight:600; color:var(--ink-2); display:grid; gap:6px; }
+  #insc input { background-color:var(--ticket); font-size:18px; }
+  #insc .coche { display:flex; align-items:center; gap:10px; font-weight:500; }
+  #insc .coche input { width:22px; height:22px; accent-color:var(--kola); }
+  #insc .aide { margin-top:-6px; font-size:13.5px; }
+  #iMsg { font-weight:600; font-size:15px; overflow-wrap:anywhere; }
+  #iMsg a { color:var(--kola); }
   .legal { margin-top:34px; display:flex; gap:18px; justify-content:center; font-size:14px; }
   .legal a { color:var(--ink-2); text-underline-offset:3px; }
   .legal a:focus-visible { outline:2px solid var(--kola); outline-offset:2px; }
@@ -147,6 +158,7 @@
     <span class="chip" id="chip" data-mode="__MODE__"></span>
   </div>
 
+  <p class="boutique" id="boutique">__NOM__</p>
   <h1>Vérifie avant de livrer.</h1>
   <p class="lead">Une capture d'écran ne prouve rien. Ici, c'est ton compte qui répond.</p>
 
@@ -200,13 +212,28 @@
       </div>
     </form>
   </details>
+  <details id="inscription" hidden>
+    <summary>Crée l'espace de ta boutique (gratuit)</summary>
+    <form id="insc" autocomplete="off">
+      <p>Tu reçois ton propre lien. Tes relevés et tes paiements restent dans ton espace, personne d'autre ne les voit.</p>
+      <label>Nom de la boutique <input id="iNom" required minlength="2" maxlength="60"></label>
+      <label>Code gérant (pour importer les relevés) <input id="iGerant" type="password" required minlength="10" autocomplete="new-password"></label>
+      <p class="aide">10 caractères minimum, avec des lettres et des chiffres. Garde-le pour toi.</p>
+      <label>Code boutique (pour tes caissiers) <input id="iBoutique" type="password" required minlength="6" autocomplete="new-password"></label>
+      <label class="coche"><input id="iOk" type="checkbox" required> J'accepte les <a href="/conditions" target="_blank">conditions d'utilisation</a></label>
+      <button class="go alt" id="iGo">Créer mon espace</button>
+      <div id="iMsg" role="status" aria-live="polite"></div>
+    </form>
+  </details>
+
   <p class="legal"><a href="/confidentialite">Confidentialité</a><a href="/conditions">Conditions d'utilisation</a></p>
 </main>
 <script>
   const $ = id => document.getElementById(id);
-  const MODE = '__MODE__';
+  const MODE = '__MODE__', BASE = '__BASE__', NOM = document.getElementById('boutique').textContent;
   const STAMP = { LIVRER: ['Payé', 'tu peux livrer'], ATTENDRE: ['Attends', 'ne livre rien encore'], NE_PAS_LIVRER: ['Refusé', 'ne livre pas'] };
   $('chip').textContent = { demo: 'Démo', releve: 'Relevés', notchpay: 'Notch Pay', campay: 'CamPay', camerpay: 'CamerPay' }[MODE] || MODE;
+  if (NOM) document.title = NOM + ' · Vérifie avant de livrer';
   if (MODE === 'demo') { $('demo').hidden = false; $('montant').value = '5000'; }
   if (MODE === 'releve') {
     $('carnet').hidden = false;
@@ -214,7 +241,7 @@
     $('ref').placeholder = '20014285682';
   }
   $('demo').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') { $('ref').value = e.target.textContent; $('f').requestSubmit(); } });
-  try { $('code').value = sessionStorage.getItem('kinyan-code') || ''; } catch {}
+  try { $('code').value = sessionStorage.getItem('kinyan-code' + BASE) || ''; } catch {}
 
   $('f').addEventListener('submit', async e => {
     e.preventDefault();
@@ -223,8 +250,8 @@
     f.classList.add('busy'); go.disabled = true; go.textContent = 'Je demande à ton compte…';
     let r;
     try {
-      try { sessionStorage.setItem('kinyan-code', $('code').value); } catch {}
-      const http = await fetch('/api/verifier', { method: 'POST', headers: { 'content-type': 'application/json' },
+      try { sessionStorage.setItem('kinyan-code' + BASE, $('code').value); } catch {}
+      const http = await fetch(BASE + '/verifier', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ reference: $('ref').value, montant: $('montant').value.replace(/\s/g, ''), devise: $('devise').value, code: $('code').value }) });
       r = await http.json();
     } catch { r = { verdict: 'ATTENDRE', raison: "Pas de connexion avec l'outil. Ne livre pas encore." }; }
@@ -284,7 +311,7 @@
       const blob = new Blob(morceaux, { type: rec.mimeType }); rec = null;
       msg.textContent = 'Je t\'écoute…';
       try {
-        const http = await fetch('/api/voix', { method: 'POST', headers: { 'content-type': 'application/json' },
+        const http = await fetch(BASE + '/voix', { method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ audio: await wav(blob), code: $('code').value }) });
         const r = await http.json();
         if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
@@ -312,7 +339,7 @@
   $('apGo').addEventListener('click', async () => {
     const go = $('apGo'); go.disabled = true; $('apMsg').textContent = "L'IA regarde les colonnes…";
     try {
-      const http = await fetch('/api/releve/apprendre', { method: 'POST', headers: { 'content-type': 'application/json' },
+      const http = await fetch(BASE + '/releve/apprendre', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code: $('codeGerant').value, ...apercu(csvEnCours) }) });
       const r = await http.json();
       if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
@@ -327,7 +354,7 @@
   $('apOk').addEventListener('click', async () => {
     const msg = $('relMsg'); $('apOk').disabled = true; msg.className = ''; msg.textContent = 'Contrôle du document…';
     try {
-      const http = await fetch('/api/releve', { method: 'POST', headers: { 'content-type': 'application/json' },
+      const http = await fetch(BASE + '/releve', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code: $('codeGerant').value, devise: $('deviseReleve').value, format: 'csv', texte: csvEnCours,
           colonnes: proposition.colonnes, label: proposition.label, valider: true }) });
       const r = await http.json();
@@ -337,6 +364,26 @@
       msg.textContent = `${r.profil}, conforme et retenu : les prochains relevés de ce modèle seront reconnus seuls. Importé : ${r.lignes} ligne${r.lignes > 1 ? 's' : ''}, du ${d(r.du)} au ${d(r.au)}.`;
     } catch (err) { msg.className = 'ko'; msg.textContent = err.message; montrer(err.controles); }
     $('apOk').disabled = false;
+  });
+
+
+  // ---- Inscription d'une boutique (page d'accueil seulement)
+  if ('__INSCRIPTION__' === 'oui') $('inscription').hidden = false;
+  $('insc').addEventListener('submit', async e => {
+    e.preventDefault();
+    const msg = $('iMsg'), go = $('iGo'); go.disabled = true; msg.style.color = ''; msg.textContent = 'Création…';
+    try {
+      const http = await fetch('/api/inscription', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ nom: $('iNom').value, codeGerant: $('iGerant').value, codeBoutique: $('iBoutique').value, accepte: $('iOk').checked }) });
+      const r = await http.json();
+      if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
+      const lien = location.origin + r.lien;
+      msg.style.color = 'var(--ok)'; msg.textContent = '';
+      const a = document.createElement('a'); a.href = r.lien; a.textContent = lien;
+      msg.append(`Espace « ${r.nom} » créé. Ton lien : `, a, '. Enregistre-le et note tes deux codes : sans eux, personne ne peut rouvrir ton espace, pas même nous.');
+      $('insc').querySelectorAll('input').forEach(i => { if (i.type !== 'checkbox') i.value = ''; });
+    } catch (err) { msg.style.color = 'var(--no)'; msg.textContent = err.message; }
+    go.disabled = false;
   });
 
   // Liste des contrôles faits sur le document
@@ -355,7 +402,7 @@
     const msg = $('relMsg'), go = $('relGo'), file = $('pdf').files[0]; go.disabled = true; msg.className = ''; msg.textContent = 'Lecture du fichier…';
     try {
       const post = async body => {
-        const http = await fetch('/api/releve', { method: 'POST', headers: { 'content-type': 'application/json' },
+        const http = await fetch(BASE + '/releve', { method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ code: $('codeGerant').value, devise: $('deviseReleve').value, ...body }) });
         const r = await http.json();
         if (!http.ok) { const e = new Error(r.erreur || 'Erreur ' + http.status); e.controles = r.controles; throw e; }

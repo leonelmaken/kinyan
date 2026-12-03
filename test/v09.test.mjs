@@ -53,3 +53,9 @@ test('voix : chiffres dits en mots ou en nombres, lettres d\'un ID PayPal', () =
   assert.equal(idDepuisVoix('5 T Y 0 5 0 1 3'), '5TY05013');
   assert.equal(idDepuisVoix('euh, le numéro c\'est sept sept'), '77');
 });
+
+test('modèle qui inverse entrées et sorties : la chaîne des soldes le trahit', () => {
+  const r = recognizeStatement({ kind: 'csv', text: CSV, colonnes: { id: 'Réf. opération', date: 'Date compta', credit: 'Sorties', debit: 'Entrées' } });
+  assert.equal(r.statut, 'DOUTEUX');
+  assert.equal(recognizeStatement({ kind: 'csv', text: CSV, colonnes: { id: 'Réf. opération', date: 'Date compta', credit: 'Entrées', debit: 'Sorties' } }).statut, 'CONFORME');
+});
