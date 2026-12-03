@@ -14,7 +14,9 @@
 // Règle : hors mode démo, sans CODE_BOUTIQUE, le vérificateur refuse de répondre (il est sur Internet).
 import page from '../verifie/index.html';
 import { createVerifier, demoProvider, notchpayProvider, campayProvider, camerpayProvider, sqlStore, webhookGuard,
-  parseMomoStatement, statementProvider, money, toDecimal } from '../../src/index.mjs';
+  parseMomoStatement, parseCsvStatement, canonicalId, statementProvider, money, toDecimal } from '../../src/index.mjs';
+
+const DEVISES = new Set(['XAF', 'XOF', 'EUR', 'USD', 'CAD', 'GBP']);
 
 // Limites de l'offre gratuite Cloudflare (déc. 2026) : servent aux jauges de l'admin.
 export const LIMITES_GRATUITES = { requetesParJour: 100000, ecrituresD1ParJour: 100000, lecturesD1ParJour: 5000000, tailleBaseOctets: 500 * 1024 * 1024 };
@@ -92,9 +94,10 @@ export default {
       // la démo est publique : pas de code boutique pour elle
       if (mode !== 'demo' && env.CODE_BOUTIQUE && !sameSecret(b.code, env.CODE_BOUTIQUE)) { await count(q, 'code_refuse'); return json(401, { verdict: 'NE_PAS_LIVRER', raison: 'Code boutique incorrect.' }); }
       const verifier = createVerifier({ provider: provider(env, q), store, maxAgeHours: Number(env.AGE_MAX_HEURES || 72) });
-      const r = await verifier.check({ reference: String(b.reference || '').slice(0, 80), expectedAmount: String(b.montant || '').replace(/\s/g, ''), cashier: String(b.caisse || '').slice(0, 40) || null });
+      const devise = DEVISES.has(String(b.devise || '').toUpperCase()) ? String(b.devise).toUpperCase() : 'XAF';
+      const r = await verifier.check({ reference: String(b.reference || '').slice(0, 80), expectedAmount: String(b.montant || '').replace(/\s/g, '').replace(',', '.'), currency: devise, cashier: String(b.caisse || '').slice(0, 40) || null });
       if (mode === 'releve' && r.statut === 'INCONNU') {
-        const id = String(b.reference || '').replace(/\D/g, '');
+        const id = canonicalId(b.reference);
         const row = (await q('SELECT sens, doublon FROM kinyan_releve WHERE transaction_id = ?1', [id])).rows[0];
         if (row) {                                              // dans le relevé, mais pas un vrai paiement reçu
           Object.assign(r, { statut: row.doublon ? 'DOUBLON' : 'ENVOYE', raison: row.doublon
@@ -122,8 +125,14 @@ export default {
       if (!sameSecret(b.code, env.CODE_GERANT)) { await count(q, 'code_refuse'); return json(401, { erreur: 'Code gérant incorrect.' }); }
       const texte = String(b.texte || '');
       if (texte.length > 2_000_000) return json(413, { erreur: 'Relevé trop long : prends une période plus courte.' });
-      const { rows, ignored } = parseMomoStatement(texte);
-      if (!rows.length) return json(422, { erreur: 'Aucune ligne reconnue. Est-ce bien le relevé PDF de l\'appli MoMo ?' });
+      // PDF MoMo (déjà réduit dans le navigateur) ou CSV (Wise, PayPal, banque, Orange Money) : les noms ne sont jamais enregistrés.
+      let rows, ignored;
+      if (b.format === 'csv') {
+        const p = parseCsvStatement(texte, { defaultCurrency: DEVISES.has(String(b.devise || '').toUpperCase()) ? String(b.devise).toUpperCase() : 'XAF', offset: 60 });
+        if (!p.ok) return json(422, { erreur: p.erreur });
+        ({ rows, ignored } = p);
+      } else ({ rows, ignored } = parseMomoStatement(texte));
+      if (!rows.length) return json(422, { erreur: "Aucune transaction reconnue dans ce fichier. Envoie-moi un exemple pour que je l'ajoute." });
       const now = new Date().toISOString();
       const ins = env.DB.prepare(`INSERT INTO kinyan_releve (transaction_id, at, montant, devise, sens, type, doublon, importe_le)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)

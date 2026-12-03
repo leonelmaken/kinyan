@@ -49,8 +49,11 @@
           background:var(--paper); color:var(--ink); font-variant-numeric:tabular-nums; }
   input::placeholder { color:#8d9aab; font-weight:400; }
   input:focus-visible { outline:2.5px solid var(--kola); outline-offset:2px; background:#f5f8fc; }
-  .suffix { position:absolute; right:12px; top:50%; transform:translateY(-50%); font-weight:700; color:var(--ink-2); font-size:15px; pointer-events:none; }
-  #montant { padding-right:62px; }
+  .money { display:grid; grid-template-columns:minmax(0,1fr) 96px; gap:8px; }
+  select { font:inherit; font-size:16px; font-weight:700; color:var(--ink); background:var(--paper); border:0; border-radius:var(--r-field); padding:0 30px 0 12px;
+           appearance:none; background-image:linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+           background-position:right 15px center, right 10px center; background-size:5px 5px; background-repeat:no-repeat; cursor:pointer; }
+  select:focus-visible { outline:2.5px solid var(--kola); outline-offset:2px; }
   #code { font-size:19px; }
   .go { margin-top:20px; width:100%; font:inherit; font-size:19px; font-weight:700; letter-spacing:.005em; padding:16px; border:0; border-radius:12px;
         background:var(--kola); color:#fff; cursor:pointer; box-shadow:0 3px 0 var(--kola-deep); transition:transform .08s, box-shadow .08s; }
@@ -95,8 +98,9 @@
   #releve { padding:0 18px 18px; display:grid; gap:12px; }
   #releve p { margin:0; font-size:14.5px; color:var(--ink-2); }
   #releve label { font-size:14.5px; font-weight:600; color:var(--ink-2); display:grid; gap:6px; }
-  #releve input { background:var(--ticket); font-size:18px; }
-  .file { display:flex; align-items:center; gap:10px; padding:12px; border-radius:var(--r-field); background:var(--ticket); border:2px dashed var(--line); cursor:pointer; font-weight:600; }
+  #releve input, #releve select { background-color:var(--ticket); font-size:18px; }
+  #releve select { padding-top:12px; padding-bottom:12px; }
+  #releve .file { display:flex; align-items:center; gap:10px; padding:12px; border-radius:var(--r-field); background:var(--ticket); border:2px dashed var(--line); cursor:pointer; font-weight:600; }
   .file:focus-within { outline:2.5px solid var(--kola); }
   .file input { position:absolute; opacity:0; width:1px; height:1px; }
   #pdfName { color:var(--ink-2); font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -136,7 +140,8 @@
     </div>
     <div class="row">
       <label for="montant">Montant que tu attends</label>
-      <div class="field"><input id="montant" required inputmode="numeric" pattern="[0-9 ]+" placeholder="5 000"><span class="suffix">FCFA</span></div>
+      <div class="money"><input id="montant" required inputmode="decimal" pattern="[0-9 ]+([.,][0-9]{1,2})?" placeholder="5 000">
+        <select id="devise" aria-label="Devise"><option value="XAF">FCFA</option><option value="EUR">EUR</option><option value="USD">USD</option><option value="CAD">CAD</option><option value="GBP">GBP</option><option value="XOF">XOF</option></select></div>
     </div>
     <div class="row">
       <label for="code">Code boutique</label>
@@ -155,12 +160,14 @@
   </div>
 
   <details id="carnet" hidden>
-    <summary>Importer le relevé MoMo (gérant)</summary>
+    <summary>Importer un relevé (gérant)</summary>
     <form id="releve" autocomplete="off">
-      <p>Dans l'appli MoMo, télécharge ton relevé en PDF. Il est lu sur ce téléphone : seuls la date, le montant et l'ID partent. Jamais les noms.</p>
-      <label class="file"><input id="pdf" type="file" accept="application/pdf" required>
+      <p>MTN MoMo : le relevé PDF de l'appli. Wise, PayPal, ta banque ou Orange Money : l'export CSV. Kinyan garde la date, le montant, la devise et l'ID. Jamais les noms.</p>
+      <label class="file"><input id="pdf" type="file" accept="application/pdf,.pdf,text/csv,.csv" required>
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z M14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-        <span id="pdfName">Choisir le relevé PDF</span></label>
+        <span id="pdfName">Choisir le relevé (PDF ou CSV)</span></label>
+      <label>Devise si le fichier n'en indique pas
+        <select id="deviseReleve"><option value="XAF">FCFA</option><option value="EUR">EUR</option><option value="USD">USD</option><option value="CAD">CAD</option><option value="GBP">GBP</option></select></label>
       <label>Code gérant <input id="codeGerant" type="password" required></label>
       <button class="go alt" id="relGo">Importer le relevé</button>
       <div id="relMsg" role="status" aria-live="polite"></div>
@@ -171,12 +178,12 @@
   const $ = id => document.getElementById(id);
   const MODE = '__MODE__';
   const STAMP = { LIVRER: ['Payé', 'tu peux livrer'], ATTENDRE: ['Attends', 'ne livre rien encore'], NE_PAS_LIVRER: ['Refusé', 'ne livre pas'] };
-  $('chip').textContent = { demo: 'Démo', releve: 'Relevé MoMo', notchpay: 'Notch Pay', campay: 'CamPay', camerpay: 'CamerPay' }[MODE] || MODE;
+  $('chip').textContent = { demo: 'Démo', releve: 'Relevés', notchpay: 'Notch Pay', campay: 'CamPay', camerpay: 'CamerPay' }[MODE] || MODE;
   if (MODE === 'demo') { $('demo').hidden = false; $('montant').value = '5000'; }
   if (MODE === 'releve') {
     $('carnet').hidden = false;
-    $('refLabel').textContent = 'ID de transaction (dans le SMS du client)';
-    $('ref').placeholder = '20014285682'; $('ref').inputMode = 'numeric';
+    $('refLabel').textContent = 'ID de la transaction (SMS, reçu Wise ou PayPal)';
+    $('ref').placeholder = '20014285682';
   }
   $('demo').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') { $('ref').value = e.target.textContent; $('f').requestSubmit(); } });
   try { $('code').value = sessionStorage.getItem('kinyan-code') || ''; } catch {}
@@ -190,7 +197,7 @@
     try {
       try { sessionStorage.setItem('kinyan-code', $('code').value); } catch {}
       const http = await fetch('/api/verifier', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ reference: $('ref').value, montant: $('montant').value.replace(/\s/g, ''), code: $('code').value }) });
+        body: JSON.stringify({ reference: $('ref').value, montant: $('montant').value.replace(/\s/g, ''), devise: $('devise').value, code: $('code').value }) });
       r = await http.json();
     } catch { r = { verdict: 'ATTENDRE', raison: "Pas de connexion avec l'outil. Ne livre pas encore." }; }
     const v = STAMP[r.verdict] ? r.verdict : 'NE_PAS_LIVRER';
@@ -202,7 +209,7 @@
     if (navigator.vibrate) navigator.vibrate(v === 'NE_PAS_LIVRER' ? [120, 60, 120] : v === 'LIVRER' ? 40 : 0);
     go.disabled = false; go.textContent = 'Vérifier le paiement';
   });
-  ['ref', 'montant'].forEach(id => $(id).addEventListener('input', () => { $('stamp').className = 'stamp'; $('res').className = ''; }));
+  ['ref', 'montant', 'devise'].forEach(id => $(id).addEventListener('input', () => { $('stamp').className = 'stamp'; $('res').className = ''; }));
 
   // Relevé : même regroupement que linesFromPdfItems (src/statement.mjs), à garder identique.
   const lignes = items => {
@@ -216,14 +223,30 @@
     }
     return L.sort((a, b) => b.y - a.y).map(l => l.parts.sort((a, b) => a.x - b.x).map(p => p.s).join('  ')).join('\n');
   };
-  $('pdf').addEventListener('change', () => { $('pdfName').textContent = $('pdf').files[0]?.name || 'Choisir le relevé PDF'; });
+  $('pdf').addEventListener('change', () => { $('pdfName').textContent = $('pdf').files[0]?.name || 'Choisir le relevé (PDF ou CSV)'; });
   $('releve').addEventListener('submit', async e => {
     e.preventDefault();
-    const msg = $('relMsg'), go = $('relGo'); go.disabled = true; msg.className = ''; msg.textContent = 'Lecture du PDF…';
+    const msg = $('relMsg'), go = $('relGo'), file = $('pdf').files[0]; go.disabled = true; msg.className = ''; msg.textContent = 'Lecture du fichier…';
     try {
+      const post = async body => {
+        const http = await fetch('/api/releve', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ code: $('codeGerant').value, devise: $('deviseReleve').value, ...body }) });
+        const r = await http.json();
+        if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
+        return r;
+      };
+      let r;
+      if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+        // CSV : UTF-8, sinon l'encodage Windows des exports bancaires
+        const buf = await file.arrayBuffer();
+        let texte = new TextDecoder('utf-8').decode(buf);
+        if (texte.includes('\ufffd')) texte = new TextDecoder('windows-1252').decode(buf);
+        msg.textContent = 'Envoi…';
+        r = await post({ format: 'csv', texte });
+      } else {
       const pdfjs = await import('/pdfjs/pdf.min.mjs');
       pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
-      const doc = await pdfjs.getDocument({ data: new Uint8Array(await $('pdf').files[0].arrayBuffer()), isEvalSupported: false }).promise;
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
       let texte = '';
       for (let p = 1; p <= doc.numPages; p++) texte += lignes((await (await doc.getPage(p)).getTextContent()).items) + '\n';
       // Chaque ligne est réduite à : date, type, montant, ID. Les noms et numéros restent sur le téléphone.
@@ -234,10 +257,8 @@
         return `${d[0].trim()}  ${reste.trim().split('  ')[0]}  ${m[1]}  ${m[2]}`;
       }).filter(Boolean).join('\n');
       msg.textContent = 'Envoi…';
-      const http = await fetch('/api/releve', { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code: $('codeGerant').value, texte }) });
-      const r = await http.json();
-      if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
+      r = await post({ format: 'momo-pdf', texte });
+      }
       const d = s => new Date(s).toLocaleString('fr-FR', { timeZone: 'Africa/Douala', dateStyle: 'short', timeStyle: 'short' });
       msg.className = 'ok';
       msg.textContent = `Relevé importé : ${r.lignes} ligne${r.lignes > 1 ? 's' : ''}, dont ${r.recus} paiement${r.recus > 1 ? 's' : ''} reçu${r.recus > 1 ? 's' : ''}, du ${d(r.du)} au ${d(r.au)}.`;

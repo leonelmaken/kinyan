@@ -13,3 +13,4 @@ export { sqlStore, SCHEMA_SQL, SCHEMA_SQLITE } from './sqlstore.mjs';
 export { webhookGuard, memoryWebhookJournal } from './webhooks.mjs';
 export { httpClient } from './http.mjs';
 export { parseMomoStatement, statementProvider, linesFromPdfItems } from './statement.mjs';
+export { parseCsvStatement, parseAmount, canonicalId } from './statement-csv.mjs';

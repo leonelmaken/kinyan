@@ -8,6 +8,7 @@
 // Limite honnête : un texte de relevé peut être modifié avant import. C'est pourquoi l'import demande un
 // code gérant distinct du code caisse, et pourquoi Kinyan refuse les débits et les doublons d'ID.
 import { money } from './money.mjs';
+import { canonicalId } from './statement-csv.mjs';
 
 const MOIS = { 'janv': 1, 'jan': 1, 'févr': 2, 'fevr': 2, 'fév': 2, 'feb': 2, 'mars': 3, 'mar': 3, 'avr': 4, 'apr': 4, 'mai': 5, 'may': 5,
   'juin': 6, 'jun': 6, 'juil': 7, 'jul': 7, 'août': 8, 'aout': 8, 'aug': 8, 'sept': 9, 'sep': 9, 'oct': 10, 'nov': 11, 'déc': 12, 'dec': 12 };
@@ -57,16 +58,18 @@ export function linesFromPdfItems(items, tolerance = 2) {
   return lines.sort((a, b) => b.y - a.y).map(l => l.parts.sort((a, b) => a.x - b.x).map(p => p.s).join('  ')).join('\n');
 }
 
-// Fournisseur pour le vérificateur : ne connaît que l'ARGENT REÇU. Un débit ou un ID en double = inconnu.
+// Fournisseur pour le vérificateur (relevé MoMo PDF ou CSV Wise/PayPal/banque) : ne connaît que l'ARGENT REÇU.
+// Un débit ou un ID en double = inconnu.
 // rows : tableau de lignes (parseMomoStatement), ou une fonction async (id) => ligne|null (base de données).
 export function statementProvider({ rows = [], find } = {}) {
   const table = new Map(rows.map(r => [r.transactionId, r]));
   const get = find || (async id => table.get(id) || null);
   return {
     name: 'releve',
+    canonical: canonicalId,                     // le vérificateur s'en sert aussi pour le registre « déjà servi »
     async lookup(ref) {
-      const id = String(ref).replace(/\D/g, '');
-      if (id.length < 9 || id.length > 12) return null;
+      const id = canonicalId(ref);
+      if (id.length < 6) return null;
       const r = await get(id);
       if (!r || r.sens !== 'recu' || r.doublon) return null;
       return { status: 'completed', rawStatus: 'releve', amount: r.amount, completedAt: r.at, createdAt: r.at, reference: id };

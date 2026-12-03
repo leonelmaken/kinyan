@@ -80,7 +80,7 @@ export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 
       let expected;
       try { expected = money(String(expectedAmount), currency); } catch { return no('Montant attendu invalide.'); }
 
-      const key = keyOf(ref);
+      const key = keyOf(provider.canonical ? provider.canonical(ref) : ref);   // « TRANSFER-123 » et « #123 » : un seul reçu
       const already = await store.get(key);
       if (already) return no(`Cette référence a déjà servi le ${quand(already.at)}. Un même reçu ne paie qu'une fois.`, { deja: already });
 
