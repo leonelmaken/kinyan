@@ -1,3 +1,5 @@
+<p><img src="marque/kinyan-logo.svg" alt="Kinyan" height="56"></p>
+
 # Kinyan — le langage commun des paiements
 
 > En hébreu, *kinyan* (קִנְיָן) est le geste qui rend un échange définitif. Kinyan prouve qu'un paiement est vraiment arrivé avant que tu livres.

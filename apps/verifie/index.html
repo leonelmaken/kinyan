@@ -4,6 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#edf1f6">
+<meta name="description" content="Kinyan vérifie sur ton propre compte qu'un paiement Mobile Money, bancaire ou en ligne est vraiment arrivé, avant que tu livres.">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/kinyan-mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta property="og:title" content="Kinyan · Vérifie avant de livrer">
+<meta property="og:description" content="Une capture d'écran ne prouve rien. Ici, c'est ton compte qui répond.">
+<meta property="og:image" content="https://verifie.leonelmaken.com/og.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <title>Vérifie avant de livrer · Kinyan</title>
 <style>
   /* Kinyan — « Vérifie avant de livrer ». Le ticket de caisse est l'objet ; le tampon est le verdict. */
@@ -162,132 +172,543 @@
     *, *::before { animation:none !important; transition:none !important; }
     .stamp.on { opacity:.94; transform:translate(-50%,-50%) rotate(-8deg); }
   }
+
+  /* ===== Accueil vivant (2026-12) : en-tête, bascule FR/EN, scène animée, sections ===== */
+  [hidden] { display:none !important; }
+  .wrap { max-width:1160px; margin:0 auto; padding:max(16px, env(safe-area-inset-top)) 20px 40px; }
+  .top { display:flex; align-items:center; gap:14px; margin-bottom:34px; }
+  .brand { display:flex; align-items:center; text-decoration:none; color:var(--ink); }
+  .brand svg { display:block; height:34px; width:auto; }
+  .top .spacer { flex:1; }
+
+  /* Bascule de langue : un curseur qui glisse, le texte se fond */
+  .lang { position:relative; display:inline-grid; grid-template-columns:1fr 1fr; padding:3px; border-radius:99px; background:var(--ticket);
+          box-shadow:0 0 0 1px var(--line); font-size:13.5px; font-weight:700; letter-spacing:.02em; }
+  .lang button { position:relative; z-index:1; font:inherit; border:0; background:none; color:var(--ink-2); padding:6px 12px; border-radius:99px; cursor:pointer;
+                 transition:color .35s cubic-bezier(.3,.7,.2,1); min-width:42px; }
+  .lang button[aria-pressed="true"] { color:#fff; }
+  .lang button:focus-visible { outline:2px solid var(--kola); outline-offset:2px; }
+  .lang .thumb { position:absolute; top:3px; bottom:3px; left:3px; width:calc(50% - 3px); border-radius:99px; background:var(--kola);
+                 box-shadow:0 2px 6px -2px rgba(43,85,230,.7); transition:transform .45s cubic-bezier(.5,1.6,.4,1), width .45s; }
+  .lang[data-lang="en"] .thumb { transform:translateX(100%); }
+  [data-t].swap-out, [data-th].swap-out { opacity:0; transform:translateY(5px); filter:blur(3px); }
+  [data-t], [data-th] { transition:opacity .22s ease, transform .32s cubic-bezier(.3,.7,.2,1), filter .22s; }
+
+  /* Accueil : deux colonnes sur grand écran */
+  .hero { display:grid; gap:28px; }
+  .hero-copy h1 { font-size:clamp(42px, 11vw, 84px); line-height:.9; font-weight:800; font-stretch:76%; letter-spacing:-.03em; margin:0 0 16px; max-width:11ch; }
+  .hero-copy .lead { font-size:clamp(16.5px, 2.2vw, 20px); max-width:34ch; margin-bottom:0; }
+  .tool { width:100%; max-width:440px; justify-self:center; }
+  body:not(.racine) .tool { justify-self:start; }
+  body:not(.racine) .wrap { max-width:480px; }
+  body:not(.racine) .hero { display:block; }
+  body:not(.racine) .tool { margin-top:26px; }
+  @media (min-width:980px) {
+    body.racine .hero { grid-template-columns:minmax(0,1.15fr) minmax(0,440px); gap:64px; align-items:start; }
+    body.racine .tool { justify-self:end; position:sticky; top:18px; }
+    body.racine .hero-copy h1 { margin-top:8px; }
+  }
+
+  /* La scène : un SMS arrive, l'ID est lu, un reçu s'imprime, le tampon tombe */
+  .scene { margin-top:30px; position:relative; border-radius:18px; padding:22px; background:
+             linear-gradient(180deg, rgba(255,255,255,.7), rgba(255,255,255,.35)); box-shadow:0 0 0 1px var(--line);
+           display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.9fr); gap:18px; align-items:center; min-height:250px; overflow:hidden; }
+  .scene .stage-sms, .scene .stage-slip { position:relative; }
+  .sms { background:#fff; border-radius:16px 16px 16px 4px; padding:14px 16px; box-shadow:0 10px 30px -18px rgba(15,31,61,.55), 0 0 0 1px var(--line);
+         font-size:15px; line-height:1.45; opacity:0; transform:translateX(-24px) rotate(-1.5deg); transition:opacity .5s, transform .7s cubic-bezier(.2,1.2,.3,1); }
+  .sms .from { display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; color:var(--ink-2); margin-bottom:6px; }
+  .sms .from i { width:22px; height:22px; border-radius:50%; display:grid; place-items:center; font-style:normal; font-size:11px; color:#fff; background:#f5b301; }
+  .sms.fake { background:#e9f7ef; border-radius:16px 4px 16px 16px; }
+  .sms.fake .from i { background:#25a35a; }
+  .sms.chat .from i { background:var(--ink-2); }
+  .sms .hl { font-weight:700; background-image:linear-gradient(var(--sky), var(--sky)); background-size:0% 42%; background-repeat:no-repeat; background-position:0 88%;
+             transition:background-size .6s cubic-bezier(.6,0,.2,1); padding:0 1px; }
+  .scene.s1 .sms { opacity:1; transform:none; }
+  .scene.s2 .sms .hl { background-size:100% 42%; }
+  .wire { position:absolute; left:100%; width:18px; top:50%; height:2px; pointer-events:none; z-index:0; }
+  .wire span { position:absolute; inset:0; background:repeating-linear-gradient(90deg, var(--kola) 0 6px, transparent 6px 11px); transform-origin:left; transform:scaleX(0);
+               transition:transform .6s cubic-bezier(.6,0,.2,1); }
+  .scene.s3 .wire span { transform:scaleX(1); }
+  .slip { position:relative; background:#fff; padding:16px 16px 24px; border-radius:6px 6px 0 0; font-size:14.5px; box-shadow:0 18px 30px -22px rgba(15,31,61,.6);
+          -webkit-mask:radial-gradient(7px at 50% 100%, #0000 98%, #000) 50% / 18px 100%; mask:radial-gradient(7px at 50% 100%, #0000 98%, #000) 50% / 18px 100%;
+          clip-path:inset(0 0 100% 0); transition:clip-path .9s steps(9, end); }
+  .scene.s4 .slip { clip-path:inset(0 0 0 0); }
+  .slip .l { display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-bottom:1.5px dashed var(--line); font-variant-numeric:tabular-nums; }
+  .slip .l b { font-weight:700; } .slip .l span { color:var(--ink-2); }
+  .slip .head { font-weight:800; font-stretch:80%; font-size:13px; letter-spacing:.06em; color:var(--ink-2); padding-bottom:6px; }
+  .mini-stamp { position:absolute; left:56%; top:62%; padding:6px 12px 4px; border:4px double currentColor; border-radius:7px; font-weight:800; font-stretch:75%;
+                font-size:34px; line-height:1; background:rgba(255,255,255,.88); opacity:0; transform:translate(-50%,-50%) rotate(-10deg) scale(2.2); white-space:nowrap; }
+  .scene.s5 .mini-stamp { animation:slam .45s cubic-bezier(.2,1.25,.35,1) forwards; }
+  .mini-stamp.ok { color:var(--ok); } .mini-stamp.wait { color:var(--wait); } .mini-stamp.no { color:var(--no); }
+  .scene.out .sms, .scene.out .slip, .scene.out .mini-stamp { opacity:0 !important; transition:opacity .35s; }
+  .tabs { margin-top:14px; display:flex; gap:6px; flex-wrap:wrap; }
+  .tabs button { position:relative; overflow:hidden; font:inherit; font-size:14px; font-weight:600; border:0; border-radius:99px; padding:7px 13px; cursor:pointer;
+                 background:var(--ticket); color:var(--ink-2); box-shadow:0 0 0 1px var(--line); }
+  .tabs button[aria-selected="true"] { color:var(--ink); box-shadow:0 0 0 1.5px var(--ink); }
+  .tabs button i { position:absolute; left:0; bottom:0; height:3px; width:100%; background:var(--kola); transform-origin:left; transform:scaleX(0); }
+  .tabs button[aria-selected="true"] i { animation:fill var(--dur, 5.6s) linear forwards; }
+  .scene:hover ~ .tabs button[aria-selected="true"] i, .tabs.paused button[aria-selected="true"] i { animation-play-state:paused; }
+  @keyframes fill { to { transform:scaleX(1); } }
+  @media (max-width:560px) { .scene { grid-template-columns:1fr; padding:16px; } .wire { display:none; } .mini-stamp { font-size:30px; } }
+
+  /* Sections de l'accueil */
+  .band { margin-top:96px; }
+  .band h2 { font-size:clamp(30px, 6vw, 52px); line-height:.95; font-weight:800; font-stretch:78%; letter-spacing:-.025em; margin:0 0 14px; max-width:20ch; }
+  .band > p { color:var(--ink-2); max-width:56ch; margin:0 0 28px; font-size:17.5px; }
+  .ruses { display:grid; border-top:2px solid var(--ink); }
+  .ruse { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); gap:22px; padding:20px 0; border-bottom:1.5px dashed var(--line); align-items:baseline; }
+  .ruse h3 { margin:0; font-size:21px; font-weight:700; letter-spacing:-.01em; }
+  .ruse p { margin:0; color:var(--ink-2); }
+  .ruse p b { color:var(--ink); }
+  @media (max-width:640px) { .ruse { grid-template-columns:1fr; gap:6px; } }
+  .steps { list-style:none; margin:0; padding:0; display:grid; gap:14px; counter-reset:s; }
+  @media (min-width:860px) { .steps { grid-template-columns:repeat(3, 1fr); gap:18px; } }
+  .steps li { counter-increment:s; background:var(--ticket); border-radius:6px 6px 0 0; padding:22px 20px 34px; position:relative;
+              -webkit-mask:radial-gradient(8px at 50% 100%, #0000 98%, #000) 50% / 20px 100%; mask:radial-gradient(8px at 50% 100%, #0000 98%, #000) 50% / 20px 100%; }
+  .steps li::before { content:counter(s); display:block; font-weight:800; font-stretch:75%; font-size:58px; line-height:.8; color:var(--kola); margin-bottom:14px; }
+  .steps h3 { margin:0 0 6px; font-size:20px; } .steps p { margin:0; color:var(--ink-2); font-size:15.5px; }
+  .where { display:grid; gap:0; border-top:2px solid var(--ink); }
+  .where a, .where div.item { display:grid; grid-template-columns:52px minmax(0,1fr) auto; gap:16px; align-items:center; padding:18px 4px; border-bottom:1.5px dashed var(--line);
+                              color:inherit; text-decoration:none; }
+  .where a:hover h3 { color:var(--kola); }
+  .where a:focus-visible { outline:2.5px solid var(--kola); outline-offset:2px; }
+  .where svg { width:44px; height:44px; color:var(--kola); }
+  .where h3 { margin:0; font-size:19px; transition:color .2s; } .where p { margin:2px 0 0; color:var(--ink-2); font-size:15px; }
+  .where .tag { font-size:13px; font-weight:700; color:var(--ink-2); white-space:nowrap; }
+  .never { display:grid; gap:12px; }
+  @media (min-width:860px) { .never { grid-template-columns:repeat(3, 1fr); } }
+  .never div { padding:18px 0 0; border-top:2px solid var(--ink); }
+  .never h3 { margin:0 0 4px; font-size:19px; } .never p { margin:0; color:var(--ink-2); font-size:15.5px; }
+  .cta { margin-top:96px; border-radius:22px; padding:clamp(26px, 5vw, 54px); background:var(--kola); color:#fff; position:relative; overflow:hidden;
+         display:grid; gap:24px; }
+  @media (min-width:900px) { .cta { grid-template-columns:minmax(0,1fr) minmax(0,420px); align-items:start; } }
+  .cta h2 { color:#fff; margin:0 0 10px; font-size:clamp(32px, 6vw, 56px); line-height:.92; font-weight:800; font-stretch:76%; letter-spacing:-.03em; max-width:12ch; }
+  .cta > div > p { margin:0; color:#dbe4ff; max-width:40ch; }
+  .cta .bigmark { position:absolute; left:-50px; bottom:-70px; width:300px; opacity:.12; pointer-events:none; transform:rotate(-12deg); }
+  .cta details { margin:0; background:#fff; color:var(--ink); position:relative; z-index:1; }
+  .cta #insc input:not([type=checkbox]) { background-color:var(--paper); }
+  .foot { margin-top:70px; padding-top:22px; border-top:1px solid var(--line); display:flex; flex-wrap:wrap; gap:14px 26px; align-items:center; font-size:14px; color:var(--ink-2); }
+  .foot svg { height:24px; width:auto; }
+  .foot a { color:var(--ink-2); text-underline-offset:3px; }
+  .foot .spacer { flex:1; }
+  .reveal { opacity:0; transform:translateY(18px); transition:opacity .7s ease, transform .8s cubic-bezier(.2,.8,.2,1); }
+  .reveal.vu { opacity:1; transform:none; }
+  @media (prefers-reduced-motion: reduce) {
+    .reveal { opacity:1; transform:none; }
+    .scene .sms, .scene .slip, .scene .mini-stamp { opacity:1 !important; transform:none; clip-path:none; }
+    .scene .mini-stamp { transform:translate(-50%,-50%) rotate(-10deg); }
+    .sms .hl { background-size:100% 42%; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <div class="top">
-    <span class="brand">
-      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="#2b55e6"/><path d="M7.5 13.5l3.6 3.6 7.4-8.2" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      Kinyan
-    </span>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/" aria-label="Kinyan"><img src="/kinyan-logo.svg" alt="Kinyan" height="34" width="114"></a>
+    <span class="spacer"></span>
+    <div class="lang" id="lang" role="group" aria-label="Langue / Language" data-lang="fr">
+      <span class="thumb" aria-hidden="true"></span>
+      <button type="button" data-l="fr" aria-pressed="true" lang="fr">FR</button>
+      <button type="button" data-l="en" aria-pressed="false" lang="en">EN</button>
+    </div>
     <span class="chip" id="chip" data-mode="__MODE__"></span>
-  </div>
+  </header>
 
-  <p class="boutique" id="boutique">__NOM__</p>
-  <h1>Vérifie avant de livrer.</h1>
-  <p class="lead">Une capture d'écran ne prouve rien. Ici, c'est ton compte qui répond.</p>
+  <div class="hero">
+    <div class="hero-copy">
+      <p class="boutique" id="boutique">__NOM__</p>
+      <h1 data-t="h1">Vérifie avant de livrer.</h1>
+      <p class="lead" data-t="lead">Une capture d'écran ne prouve rien. Ici, c'est ton compte qui répond.</p>
 
-  <form id="f" class="ticket" autocomplete="off">
-    <div class="scan" aria-hidden="true"></div>
-    <div class="row">
-      <label for="ref" id="refLabel">Référence du paiement</label>
-      <div class="money"><input id="ref" required minlength="4" maxlength="600" placeholder="MP261201.1530.A12345" autocapitalize="characters" spellcheck="false">
-        <button type="button" class="mic" id="mic" aria-label="Dicter l'ID" title="Dicter l'ID"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
-      <div id="voixMsg" class="voix" aria-live="polite"></div>
-    </div>
-    <div class="row" id="payeurRow" hidden>
-      <label for="payeur">4 derniers chiffres du numéro du client <span style="font-weight:400">(facultatif)</span></label>
-      <input id="payeur" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="1234" style="max-width:9em">
-    </div>
-    <div class="row">
-      <label for="montant">Montant que tu attends</label>
-      <div class="money"><input id="montant" required inputmode="decimal" pattern="[0-9 ]+([.,][0-9]{1,2})?" placeholder="5 000">
-        <select id="devise" aria-label="Devise"><option value="XAF">FCFA</option><option value="EUR">EUR</option><option value="USD">USD</option><option value="CAD">CAD</option><option value="GBP">GBP</option><option value="XOF">XOF</option></select></div>
-    </div>
-    <div class="row">
-      <label for="code">Code boutique</label>
-      <input id="code" type="password" inputmode="numeric" placeholder="vide si tu n'en as pas">
-    </div>
-    <button class="go" id="go">Vérifier le paiement</button>
-    <div class="stamp" id="stamp" aria-hidden="true"></div>
-  </form>
-
-  <div id="res" role="status" aria-live="polite"><div class="why"></div><div class="alerte" hidden></div></div>
-
-  <p class="rule">Pas de tampon vert, pas de marchandise. Même si le client insiste, même s'il montre un SMS.</p>
-  <div class="demo" id="demo" hidden>Pour essayer, touche une référence :<br>
-    <button type="button">DEMO-OK-5000</button><button type="button">DEMO-ATTENTE</button><button type="button">DEMO-ECHEC</button>
-    <button type="button">DEMO-EXPIRE</button><button type="button">DEMO-ABANDON</button><button type="button">DEMO-VIEUX</button>
-  </div>
-
-  <details id="carnet" hidden>
-    <summary>Importer un relevé (gérant)</summary>
-    <form id="releve" autocomplete="off">
-      <p>MTN MoMo : le relevé PDF de l'appli. Wise, PayPal, ta banque ou Orange Money : l'export CSV. Kinyan reconnaît le document, vérifie qu'il n'a pas été retouché, puis garde la date, le montant et l'ID. Jamais les noms.</p>
-      <label class="file"><input id="pdf" type="file" accept="application/pdf,.pdf,text/csv,.csv" required>
-        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z M14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-        <span id="pdfName">Choisir le relevé (PDF ou CSV)</span></label>
-      <label>Devise si le fichier n'en indique pas
-        <select id="deviseReleve"><option value="XAF">FCFA</option><option value="EUR">EUR</option><option value="USD">USD</option><option value="CAD">CAD</option><option value="GBP">GBP</option></select></label>
-      <label>Code gérant <input id="codeGerant" type="password" required></label>
-      <button class="go alt" id="relGo">Importer le relevé</button>
-      <div id="relMsg" role="status" aria-live="polite"></div>
-      <ul id="checks" hidden></ul>
-      <div id="apprendre" hidden>
-        <p id="apMsg">Kinyan ne connaît pas encore ce relevé. L'IA peut proposer comment le lire : elle ne voit que les titres des colonnes, jamais tes montants ni les noms.</p>
-        <dl id="apListe"></dl>
-        <button type="button" class="go alt" id="apGo">Proposer avec l'IA</button>
-        <button type="button" class="go alt" id="apOk" hidden>C'est juste, importer</button>
+      <div id="vitrine" hidden>
+        <div class="scene" id="scene" aria-hidden="true">
+          <div class="stage-sms">
+            <div class="sms" id="sSms">
+              <div class="from"><i id="sIcon">M</i><span id="sFrom">MobileMoney</span></div>
+              <div id="sTexte"></div>
+            </div>
+            <div class="wire"><span></span></div>
+          </div>
+          <div class="stage-slip">
+            <div class="slip">
+              <div class="head" data-t="sc.head">Ton compte a répondu</div>
+              <div class="l"><span>ID</span><b id="sId">20049699050</b></div>
+              <div class="l"><span data-t="sc.montant">Montant</span><b id="sMontant">15 000 FCFA</b></div>
+              <div class="l"><span data-t="sc.compte">Sur ton compte</span><b id="sVu">oui</b></div>
+              <div class="mini-stamp" id="sStamp"></div>
+            </div>
+          </div>
+        </div>
+        <div class="tabs" id="tabs" role="tablist" aria-label="Exemples">
+          <button type="button" role="tab" data-s="0" aria-selected="true"><span data-t="sc.t0">Vrai paiement</span><i></i></button>
+          <button type="button" role="tab" data-s="1" aria-selected="false"><span data-t="sc.t1">Fausse capture</span><i></i></button>
+          <button type="button" role="tab" data-s="2" aria-selected="false"><span data-t="sc.t2">Pas encore arrivé</span><i></i></button>
+        </div>
       </div>
-    </form>
-    <section id="smsZone" hidden>
-      <h3>Temps réel par SMS</h3>
-      <p>Ton téléphone Android transmet à Kinyan les SMS « Vous avez reçu… » de MTN MoMo et d'Orange Money. Un paiement est alors vérifiable quelques secondes après, sans attendre le relevé.</p>
-      <label>Au-dessus de ce montant, attendre le relevé (FCFA)
-        <input id="smsPlafond" inputmode="numeric" value="50000"></label>
-      <p class="aide">Un SMS peut être imité. Sous ce montant, le SMS suffit ; au-dessus, Kinyan demande le relevé.</p>
-      <button type="button" class="go alt" id="smsGo">Activer le temps réel</button>
-      <div id="smsMsg" role="status" aria-live="polite"></div>
-      <ol id="smsEtapes" hidden>
-        <li>Sur le téléphone qui reçoit les SMS MoMo, installe l'appli libre <b>SMS to URL Forwarder</b> (F-Droid ou IzzyOnDroid).</li>
-        <li>Ajoute une règle. <b>Expéditeur</b> : <code>MobileMoney</code> (une règle de plus pour <code>OrangeMoney</code> ou <code>UBA</code>).</li>
-        <li><b>Filtre de texte</b> (obligatoire) : <code>(?i).*(recu|reçu|credit|debit|transaction id).*</code>. Ainsi, tes codes de connexion MoMo ne quittent jamais ton téléphone.</li>
-        <li><b>URL</b> : <code id="smsUrl"></code></li>
-        <li><b>Headers</b> : <code id="smsEntete"></code></li>
-        <li><b>Payload</b> : <code id="smsModele"></code></li>
-        <li>Enregistre, puis demande à quelqu'un de t'envoyer 100 FCFA : l'ID de son SMS doit donner « Payé ».</li>
+    </div>
+
+    <div class="tool">
+      <form id="f" class="ticket" autocomplete="off">
+        <div class="scan" aria-hidden="true"></div>
+        <div class="row">
+          <label for="ref" id="refLabel" data-t="f.ref">Référence du paiement</label>
+          <div class="money"><input id="ref" required minlength="4" maxlength="600" placeholder="MP261201.1530.A12345" autocapitalize="characters" spellcheck="false">
+            <button type="button" class="mic" id="mic" aria-label="Dicter l'ID" title="Dicter l'ID" data-t-aria="f.mic"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+          <div id="voixMsg" class="voix" aria-live="polite"></div>
+        </div>
+        <div class="row" id="payeurRow" hidden>
+          <label for="payeur"><span data-t="f.payeur">4 derniers chiffres du numéro du client</span> <span style="font-weight:400" data-t="f.facultatif">(facultatif)</span></label>
+          <input id="payeur" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="1234" style="max-width:9em">
+        </div>
+        <div class="row">
+          <label for="montant" data-t="f.montant">Montant que tu attends</label>
+          <div class="money"><input id="montant" required inputmode="decimal" pattern="[0-9 ]+([.,][0-9]{1,2})?" placeholder="5 000">
+            <select id="devise" aria-label="Devise" data-t-aria="f.devise"><option value="XAF">FCFA</option><option value="EUR">EUR</option><option value="USD">USD</option><option value="CAD">CAD</option><option value="GBP">GBP</option><option value="XOF">XOF</option></select></div>
+        </div>
+        <div class="row">
+          <label for="code" data-t="f.code">Code boutique</label>
+          <input id="code" type="password" inputmode="numeric" placeholder="vide si tu n'en as pas" data-t-ph="f.codePh">
+        </div>
+        <button class="go" id="go" data-t="f.go">Vérifier le paiement</button>
+        <div class="stamp" id="stamp" aria-hidden="true"></div>
+      </form>
+
+      <div id="res" role="status" aria-live="polite"><div class="why"></div><div class="alerte" hidden></div></div>
+
+      <p class="rule" data-t="rule">Pas de tampon vert, pas de marchandise. Même si le client insiste, même s'il montre un SMS.</p>
+      <div class="demo" id="demo" hidden><span data-t="demo">Pour essayer, touche une référence :</span><br>
+        <button type="button">DEMO-OK-5000</button><button type="button">DEMO-ATTENTE</button><button type="button">DEMO-ECHEC</button>
+        <button type="button">DEMO-EXPIRE</button><button type="button">DEMO-ABANDON</button><button type="button">DEMO-VIEUX</button>
+      </div>
+
+      <details id="carnet" hidden>
+        <summary data-t="r.sum">Importer un relevé (gérant)</summary>
+        <form id="releve" autocomplete="off">
+          <p data-t="r.p">MTN MoMo : le relevé PDF de l'appli. Wise, PayPal, ta banque ou Orange Money : l'export CSV. Kinyan reconnaît le document, vérifie qu'il n'a pas été retouché, puis garde la date, le montant et l'ID. Jamais les noms.</p>
+          <label class="file"><input id="pdf" type="file" accept="application/pdf,.pdf,text/csv,.csv" required>
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z M14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+            <span id="pdfName">Choisir le relevé (PDF ou CSV)</span></label>
+          <label><span data-t="r.devise">Devise si le fichier n'en indique pas</span>
+            <select id="deviseReleve"><option value="XAF">FCFA</option><option value="EUR">EUR</option><option value="USD">USD</option><option value="CAD">CAD</option><option value="GBP">GBP</option></select></label>
+          <label><span data-t="r.gerant">Code gérant</span> <input id="codeGerant" type="password" required></label>
+          <button class="go alt" id="relGo" data-t="r.go">Importer le relevé</button>
+          <div id="relMsg" role="status" aria-live="polite"></div>
+          <ul id="checks" hidden></ul>
+          <div id="apprendre" hidden>
+            <p id="apMsg" data-t="r.ap">Kinyan ne connaît pas encore ce relevé. L'IA peut proposer comment le lire : elle ne voit que les titres des colonnes, jamais tes montants ni les noms.</p>
+            <dl id="apListe"></dl>
+            <button type="button" class="go alt" id="apGo" data-t="r.apGo">Proposer avec l'IA</button>
+            <button type="button" class="go alt" id="apOk" hidden data-t="r.apOk">C'est juste, importer</button>
+          </div>
+        </form>
+        <section id="smsZone" hidden>
+          <h3 data-t="s.h">Temps réel par SMS</h3>
+          <p data-t="s.p">Ton téléphone Android transmet à Kinyan les SMS « Vous avez reçu… » de MTN MoMo et d'Orange Money. Un paiement est alors vérifiable quelques secondes après, sans attendre le relevé.</p>
+          <label><span data-t="s.plafond">Au-dessus de ce montant, attendre le relevé (FCFA)</span>
+            <input id="smsPlafond" inputmode="numeric" value="50000"></label>
+          <p class="aide" data-t="s.aide">Un SMS peut être imité. Sous ce montant, le SMS suffit ; au-dessus, Kinyan demande le relevé.</p>
+          <button type="button" class="go alt" id="smsGo" data-t="s.go">Activer le temps réel</button>
+          <div id="smsMsg" role="status" aria-live="polite"></div>
+          <ol id="smsEtapes" hidden>
+            <li data-th="s.e1">Sur le téléphone qui reçoit les SMS MoMo, installe l'appli libre <b>SMS to URL Forwarder</b> (F-Droid ou IzzyOnDroid).</li>
+            <li data-th="s.e2">Ajoute une règle. <b>Expéditeur</b> : <code>MobileMoney</code> (une règle de plus pour <code>OrangeMoney</code> ou <code>UBA</code>).</li>
+            <li data-th="s.e3"><b>Filtre de texte</b> (obligatoire) : <code>(?i).*(recu|reçu|credit|debit|transaction id).*</code>. Ainsi, tes codes de connexion MoMo ne quittent jamais ton téléphone.</li>
+            <li><b>URL</b> : <code id="smsUrl"></code></li>
+            <li><b>Headers</b> : <code id="smsEntete"></code></li>
+            <li><b>Payload</b> : <code id="smsModele"></code></li>
+            <li data-t="s.e7">Enregistre, puis demande à quelqu'un de t'envoyer 100 FCFA : l'ID de son SMS doit donner « Payé ».</li>
+          </ol>
+          <p class="aide" id="smsGarde" hidden data-t="s.garde">Ce jeton ne sera plus affiché. Si tu le perds, réactive : l'ancien cessera de marcher.</p>
+        </section>
+        <section id="cleZone" hidden>
+          <h3 data-t="k.h">Clé pour ton site (WooCommerce)</h3>
+          <p data-t="k.p">Ton site vérifie les paiements avec cette clé, pas avec ton code boutique. Elle ne sert qu'à vérifier : si ton site est piraté, révoque-la, tes codes restent sûrs.</p>
+          <div class="duo">
+            <button type="button" class="go alt" id="cleGo" data-t="k.go">Créer une clé</button>
+            <button type="button" class="go alt" id="cleStop" data-t="k.stop">Révoquer la clé</button>
+          </div>
+          <div id="cleMsg" role="status" aria-live="polite"></div>
+          <p id="cleVoir" hidden><span data-t="k.voir">Colle-la dans WooCommerce › Réglages › Paiements › Mobile Money :</span> <code id="cleTexte"></code><br><span data-t="k.garde">Elle ne sera plus affichée. En créer une nouvelle révoque l'ancienne.</span></p>
+        </section>
+      </details>
+    </div>
+  </div>
+
+  <div id="accueil" hidden>
+    <section class="band reveal">
+      <h2 data-t="a.h">Trois ruses, une seule réponse.</h2>
+      <p data-t="a.p">Le client montre une preuve. Kinyan ne la regarde pas : il demande à ton propre compte si l'argent est là.</p>
+      <div class="ruses">
+        <div class="ruse"><h3 data-t="a.r1">La capture retouchée</h3><p data-th="a.r1p">Un montant changé, un nom collé, un SMS d'hier. <b>Kinyan cherche l'ID sur ton compte</b> : s'il n'y est pas, c'est refusé, aussi belle que soit l'image.</p></div>
+        <div class="ruse"><h3 data-t="a.r2">Le reçu déjà servi</h3><p data-th="a.r2p">Le même paiement montré à deux caisses, ou deux fois en ligne. <b>Un ID ne paie qu'une seule fois</b>, partout dans ta boutique.</p></div>
+        <div class="ruse"><h3 data-t="a.r3">« C'est envoyé, regarde ! »</h3><p data-th="a.r3p">Le client n'a pas encore validé avec son code, ou l'argent tarde. <b>Kinyan dit d'attendre</b> et revérifie seul. Tu ne livres que quand c'est arrivé.</p></div>
+      </div>
+    </section>
+
+    <section class="band reveal">
+      <h2 data-t="b.h">En place en dix minutes.</h2>
+      <ol class="steps">
+        <li><h3 data-t="b.1">Crée ton espace</h3><p data-t="b.1p">Un nom de boutique et deux codes : un pour toi, un pour tes caissiers. Pas d'e-mail, pas de numéro demandé.</p></li>
+        <li><h3 data-t="b.2">Branche tes paiements</h3><p data-t="b.2p">Importe ton relevé MoMo, Orange Money ou bancaire, ou laisse ton téléphone transmettre les SMS de paiement en temps réel.</p></li>
+        <li><h3 data-t="b.3">Vérifie, puis livre</h3><p data-t="b.3p">Le caissier tape ou colle l'ID. Tampon vert : tu livres. Sinon, rien ne sort.</p></li>
       </ol>
-      <p class="aide" id="smsGarde" hidden>Ce jeton ne sera plus affiché. Si tu le perds, réactive : l'ancien cessera de marcher.</p>
     </section>
-    <section id="cleZone" hidden>
-      <h3>Clé pour ton site (WooCommerce)</h3>
-      <p>Ton site vérifie les paiements avec cette clé, pas avec ton code boutique. Elle ne sert qu'à vérifier : si ton site est piraté, révoque-la, tes codes restent sûrs.</p>
-      <div class="duo">
-        <button type="button" class="go alt" id="cleGo">Créer une clé</button>
-        <button type="button" class="go alt" id="cleStop">Révoquer la clé</button>
+
+    <section class="band reveal">
+      <h2 data-t="c.h">Partout où tu encaisses.</h2>
+      <div class="where">
+        <div class="item"><svg viewBox="0 0 44 44" aria-hidden="true"><rect x="9" y="5" width="26" height="34" rx="4" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M16 14h12M16 21h12M16 28h7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+          <div><h3 data-t="c.1">À la caisse</h3><p data-t="c.1p">Cette page, sur le téléphone du caissier. Il peut même dicter l'ID.</p></div><span class="tag" data-t="c.1t">Navigateur</span></div>
+        <a href="https://github.com/leonelmaken/kinyan/tree/main/apps/woocommerce/kinyan-mobile-money"><svg viewBox="0 0 44 44" aria-hidden="true"><path d="M6 10h4l4 19h20l4-13H13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><circle cx="17" cy="35" r="2.5" fill="currentColor"/><circle cx="31" cy="35" r="2.5" fill="currentColor"/></svg>
+          <div><h3 data-t="c.2">Sur ta boutique en ligne</h3><p data-t="c.2p">L'extension WooCommerce valide la commande toute seule quand l'argent arrive.</p></div><span class="tag">WooCommerce</span></a>
+        <a href="https://github.com/leonelmaken/kinyan"><svg viewBox="0 0 44 44" aria-hidden="true"><path d="M15 13l-9 9 9 9M29 13l9 9-9 9M25 9l-6 26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div><h3 data-t="c.3">Dans ton application</h3><p data-t="c.3p">Une API simple et une bibliothèque npm, en code ouvert.</p></div><span class="tag">API, npm</span></a>
       </div>
-      <div id="cleMsg" role="status" aria-live="polite"></div>
-      <p id="cleVoir" hidden>Colle-la dans WooCommerce › Réglages › Paiements › Mobile Money : <code id="cleTexte"></code><br>Elle ne sera plus affichée. En créer une nouvelle révoque l'ancienne.</p>
     </section>
-  </details>
 
-  <details id="inscription" hidden>
-    <summary>Crée l'espace de ta boutique (gratuit)</summary>
-    <form id="insc" autocomplete="off">
-      <p>Tu reçois ton propre lien. Tes relevés et tes paiements restent dans ton espace, personne d'autre ne les voit.</p>
-      <label>Nom de la boutique <input id="iNom" required minlength="2" maxlength="60"></label>
-      <label>Code gérant (pour importer les relevés) <input id="iGerant" type="password" required minlength="10" autocomplete="new-password"></label>
-      <p class="aide">10 caractères minimum, avec des lettres et des chiffres. Garde-le pour toi.</p>
-      <label>Code boutique (pour tes caissiers) <input id="iBoutique" type="password" required minlength="6" autocomplete="new-password"></label>
-      <label class="coche"><input id="iOk" type="checkbox" required> J'accepte les <a href="/conditions" target="_blank">conditions d'utilisation</a></label>
-      <button class="go alt" id="iGo">Créer mon espace</button>
-      <div id="iMsg" role="status" aria-live="polite"></div>
-    </form>
-  </details>
+    <section class="band reveal">
+      <h2 data-t="d.h">Ce que Kinyan ne fait jamais.</h2>
+      <div class="never">
+        <div><h3 data-t="d.1">Toucher à ton argent</h3><p data-t="d.1p">Kinyan lit, il ne prélève rien. L'argent va directement sur ton compte, sans intermédiaire ni commission.</p></div>
+        <div><h3 data-t="d.2">Garder les noms</h3><p data-t="d.2p">Des relevés, seuls la date, le montant et l'ID sont gardés. Ni noms, ni numéros complets.</p></div>
+        <div><h3 data-t="d.3">Dire « payé » par défaut</h3><p data-t="d.3p">Panne, doute, réseau coupé : la réponse est « attends ». Jamais « livre ».</p></div>
+      </div>
+    </section>
 
-  <p class="legal"><a href="/confidentialite">Confidentialité</a><a href="/conditions">Conditions d'utilisation</a></p>
-</main>
+    <section class="cta reveal" id="rejoindre">
+      <img class="bigmark" src="/kinyan-mark-white.svg" alt="" aria-hidden="true">
+      <div>
+        <h2 data-t="e.h">Ta boutique, ton espace.</h2>
+        <p data-t="e.p">Gratuit. Ton lien, tes codes, tes paiements. Personne d'autre ne les voit.</p>
+      </div>
+      <details id="inscription" hidden open>
+        <summary data-t="i.sum">Crée l'espace de ta boutique (gratuit)</summary>
+        <form id="insc" autocomplete="off">
+          <p data-t="i.p">Tu reçois ton propre lien. Tes relevés et tes paiements restent dans ton espace, personne d'autre ne les voit.</p>
+          <label><span data-t="i.nom">Nom de la boutique</span> <input id="iNom" required minlength="2" maxlength="60"></label>
+          <label><span data-t="i.g">Code gérant (pour importer les relevés)</span> <input id="iGerant" type="password" required minlength="10" autocomplete="new-password"></label>
+          <p class="aide" data-t="i.gAide">10 caractères minimum, avec des lettres et des chiffres. Garde-le pour toi.</p>
+          <label><span data-t="i.b">Code boutique (pour tes caissiers)</span> <input id="iBoutique" type="password" required minlength="6" autocomplete="new-password"></label>
+          <label class="coche"><input id="iOk" type="checkbox" required> <span data-th="i.ok">J'accepte les <a href="/conditions" target="_blank">conditions d'utilisation</a></span></label>
+          <button class="go alt" id="iGo" data-t="i.go">Créer mon espace</button>
+          <div id="iMsg" role="status" aria-live="polite"></div>
+        </form>
+      </details>
+    </section>
+  </div>
+
+  <footer class="foot">
+    <img src="/kinyan-logo.svg" alt="Kinyan" height="24" width="80">
+    <span data-t="foot.made">Code ouvert, fait au Cameroun.</span>
+    <span class="spacer"></span>
+    <a href="https://github.com/leonelmaken/kinyan">GitHub</a>
+    <a href="/confidentialite" data-t="foot.conf">Confidentialité</a>
+    <a href="/conditions" data-t="foot.cond">Conditions d'utilisation</a>
+  </footer>
+</div>
 <script>
   const $ = id => document.getElementById(id);
   const MODE = '__MODE__', BASE = '__BASE__', NOM = document.getElementById('boutique').textContent;
-  const STAMP = { LIVRER: ['Payé', 'tu peux livrer'], ATTENDRE: ['Attends', 'ne livre rien encore'], NE_PAS_LIVRER: ['Refusé', 'ne livre pas'] };
-  $('chip').textContent = { demo: 'Démo', releve: 'Relevés', notchpay: 'Notch Pay', campay: 'CamPay', camerpay: 'CamerPay' }[MODE] || MODE;
-  if (NOM) document.title = NOM + ' · Vérifie avant de livrer';
+  // ---------- Langue : français ou anglais, bascule animée ----------
+  const I18N = {
+    fr: {
+      'h1': 'Vérifie avant de livrer.', 'lead': "Une capture d'écran ne prouve rien. Ici, c'est ton compte qui répond.",
+      'sc.head': 'Ton compte a répondu', 'sc.montant': 'Montant', 'sc.compte': 'Sur ton compte',
+      'sc.t0': 'Vrai paiement', 'sc.t1': 'Fausse capture', 'sc.t2': 'Pas encore arrivé',
+      'f.ref': 'Référence du paiement', 'f.refReleve': 'ID de la transaction (SMS, reçu Wise ou PayPal)', 'f.mic': "Dicter l'ID",
+      'f.payeur': '4 derniers chiffres du numéro du client', 'f.facultatif': '(facultatif)', 'f.montant': 'Montant que tu attends',
+      'f.devise': 'Devise', 'f.code': 'Code boutique', 'f.codePh': "vide si tu n'en as pas", 'f.go': 'Vérifier le paiement', 'f.busy': 'Je demande à ton compte…',
+      'rule': 'Pas de tampon vert, pas de marchandise. Même si le client insiste, même s\'il montre un SMS.', 'demo': 'Pour essayer, touche une référence :',
+      'r.sum': 'Importer un relevé (gérant)', 'r.p': "MTN MoMo : le relevé PDF de l'appli. Wise, PayPal, ta banque ou Orange Money : l'export CSV. Kinyan reconnaît le document, vérifie qu'il n'a pas été retouché, puis garde la date, le montant et l'ID. Jamais les noms.",
+      'r.file': 'Choisir le relevé (PDF ou CSV)', 'r.devise': "Devise si le fichier n'en indique pas", 'r.gerant': 'Code gérant', 'r.go': 'Importer le relevé',
+      'r.ap': "Kinyan ne connaît pas encore ce relevé. L'IA peut proposer comment le lire : elle ne voit que les titres des colonnes, jamais tes montants ni les noms.",
+      'r.apGo': "Proposer avec l'IA", 'r.apOk': "C'est juste, importer",
+      's.h': 'Temps réel par SMS', 's.p': "Ton téléphone Android transmet à Kinyan les SMS « Vous avez reçu… » de MTN MoMo et d'Orange Money. Un paiement est alors vérifiable quelques secondes après, sans attendre le relevé.",
+      's.plafond': 'Au-dessus de ce montant, attendre le relevé (FCFA)', 's.aide': 'Un SMS peut être imité. Sous ce montant, le SMS suffit ; au-dessus, Kinyan demande le relevé.',
+      's.go': 'Activer le temps réel',
+      's.e1': "Sur le téléphone qui reçoit les SMS MoMo, installe l'appli libre <b>SMS to URL Forwarder</b> (F-Droid ou IzzyOnDroid).",
+      's.e2': 'Ajoute une règle. <b>Expéditeur</b> : <code>MobileMoney</code> (une règle de plus pour <code>OrangeMoney</code> ou <code>UBA</code>).',
+      's.e3': '<b>Filtre de texte</b> (obligatoire) : <code>(?i).*(recu|reçu|credit|debit|transaction id).*</code>. Ainsi, tes codes de connexion MoMo ne quittent jamais ton téléphone.',
+      's.e7': "Enregistre, puis demande à quelqu'un de t'envoyer 100 FCFA : l'ID de son SMS doit donner « Payé ».",
+      's.garde': "Ce jeton ne sera plus affiché. Si tu le perds, réactive : l'ancien cessera de marcher.",
+      'k.h': 'Clé pour ton site (WooCommerce)', 'k.p': "Ton site vérifie les paiements avec cette clé, pas avec ton code boutique. Elle ne sert qu'à vérifier : si ton site est piraté, révoque-la, tes codes restent sûrs.",
+      'k.go': 'Créer une clé', 'k.stop': 'Révoquer la clé', 'k.voir': 'Colle-la dans WooCommerce › Réglages › Paiements › Mobile Money :', 'k.garde': "Elle ne sera plus affichée. En créer une nouvelle révoque l'ancienne.",
+      'a.h': 'Trois ruses, une seule réponse.', 'a.p': 'Le client montre une preuve. Kinyan ne la regarde pas : il demande à ton propre compte si l\'argent est là.',
+      'a.r1': 'La capture retouchée', 'a.r1p': "Un montant changé, un nom collé, un SMS d'hier. <b>Kinyan cherche l'ID sur ton compte</b> : s'il n'y est pas, c'est refusé, aussi belle que soit l'image.",
+      'a.r2': 'Le reçu déjà servi', 'a.r2p': 'Le même paiement montré à deux caisses, ou deux fois en ligne. <b>Un ID ne paie qu\'une seule fois</b>, partout dans ta boutique.',
+      'a.r3': '« C\'est envoyé, regarde ! »', 'a.r3p': "Le client n'a pas encore validé avec son code, ou l'argent tarde. <b>Kinyan dit d'attendre</b> et revérifie seul. Tu ne livres que quand c'est arrivé.",
+      'b.h': 'En place en dix minutes.', 'b.1': 'Crée ton espace', 'b.1p': "Un nom de boutique et deux codes : un pour toi, un pour tes caissiers. Pas d'e-mail, pas de numéro demandé.",
+      'b.2': 'Branche tes paiements', 'b.2p': 'Importe ton relevé MoMo, Orange Money ou bancaire, ou laisse ton téléphone transmettre les SMS de paiement en temps réel.',
+      'b.3': 'Vérifie, puis livre', 'b.3p': "Le caissier tape ou colle l'ID. Tampon vert : tu livres. Sinon, rien ne sort.",
+      'c.h': 'Partout où tu encaisses.', 'c.1': 'À la caisse', 'c.1p': "Cette page, sur le téléphone du caissier. Il peut même dicter l'ID.", 'c.1t': 'Navigateur',
+      'c.2': 'Sur ta boutique en ligne', 'c.2p': "L'extension WooCommerce valide la commande toute seule quand l'argent arrive.",
+      'c.3': 'Dans ton application', 'c.3p': 'Une API simple et une bibliothèque npm, en code ouvert.',
+      'd.h': 'Ce que Kinyan ne fait jamais.', 'd.1': 'Toucher à ton argent', 'd.1p': "Kinyan lit, il ne prélève rien. L'argent va directement sur ton compte, sans intermédiaire ni commission.",
+      'd.2': 'Garder les noms', 'd.2p': "Des relevés, seuls la date, le montant et l'ID sont gardés. Ni noms, ni numéros complets.",
+      'd.3': 'Dire « payé » par défaut', 'd.3p': 'Panne, doute, réseau coupé : la réponse est « attends ». Jamais « livre ».',
+      'e.h': 'Ta boutique, ton espace.', 'e.p': 'Gratuit. Ton lien, tes codes, tes paiements. Personne d\'autre ne les voit.',
+      'i.sum': "Crée l'espace de ta boutique (gratuit)", 'i.p': 'Tu reçois ton propre lien. Tes relevés et tes paiements restent dans ton espace, personne d\'autre ne les voit.',
+      'i.nom': 'Nom de la boutique', 'i.g': 'Code gérant (pour importer les relevés)', 'i.gAide': '10 caractères minimum, avec des lettres et des chiffres. Garde-le pour toi.',
+      'i.b': 'Code boutique (pour tes caissiers)', 'i.ok': 'J\'accepte les <a href="/conditions" target="_blank">conditions d\'utilisation</a>', 'i.go': 'Créer mon espace',
+      'foot.made': 'Code ouvert, fait au Cameroun.', 'foot.conf': 'Confidentialité', 'foot.cond': "Conditions d'utilisation",
+      // messages
+      'chip.demo': 'Démo', 'chip.releve': 'Relevés', 'title': 'Vérifie avant de livrer',
+      'st.LIVRER': ['Payé', 'tu peux livrer'], 'st.ATTENDRE': ['Attends', 'ne livre rien encore'], 'st.NE_PAS_LIVRER': ['Refusé', 'ne livre pas'],
+      'm.reseau': "Pas de connexion avec l'outil. Ne livre pas encore.",
+      'm.idSms': 'ID tiré du SMS : {id}', 'm.idRien': 'Aucun ID trouvé dans ce texte. Colle le SMS reçu après le paiement.',
+      'v.nav': "Ce navigateur ne permet pas la dictée. Tape l'ID.", 'v.refus': "Micro refusé. Autorise le micro dans le navigateur, ou tape l'ID.",
+      'v.ecoute': "Je t'écoute…", 'v.sansNum': "J'ai compris « {t} », sans numéro dedans. Dis les chiffres un par un.", 'v.ok': "J'ai compris « {t} ». Relis l'ID, puis vérifie.",
+      'v.incompris': "Je n'ai pas compris. Tape l'ID.", 'v.dis': "Dis les chiffres de l'ID, un par un. Touche encore pour finir.",
+      'g.codeD': "Tape d'abord ton code gérant, plus haut.", 'g.creation': 'Création…', 'g.activation': 'Activation…', 'g.revocation': 'Révocation…',
+      's.ok': 'Activé. Plafond : {p} FCFA. Configure l\'appli :', 'k.revoquee': "Clé révoquée : ton site ne peut plus vérifier tant que tu n'en crées pas une nouvelle.", 'k.creee': 'Clé créée.',
+      'r.lecture': 'Lecture du fichier…', 'r.envoi': 'Envoi…', 'r.controle': 'Contrôle du document…', 'r.impossible': 'Lecture impossible.',
+      'r.ok': '{profil}, conforme. Importé : {n} ligne(s), dont {r} paiement(s) reçu(s), du {du} au {au}.',
+      'r.okAppris': '{profil}, conforme et retenu : les prochains relevés de ce modèle seront reconnus seuls. Importé : {n} ligne(s), du {du} au {au}.',
+      'r.apRegarde': "L'IA regarde les colonnes…", 'r.apProp': 'Proposition pour « {l} ». Vérifie que chaque rôle correspond à la bonne colonne :',
+      'roles': { id: 'Identifiant', date: 'Date', time: 'Heure', amount: 'Montant', credit: 'Entrées', debit: 'Sorties', currency: 'Devise', status: 'Statut', direction: 'Sens' },
+      'i.cree': 'Espace « {nom} » créé. Ton lien : ', 'i.note': '. Enregistre-le et note tes deux codes : sans eux, personne ne peut rouvrir ton espace, pas même nous.',
+      // scène
+      'sc': [
+        { from: 'MobileMoney', icon: 'M', cls: '', texte: 'Vous avez reçu 15 000 FCFA de A. NGONO (2376••••4321). Financial Transaction Id: <span class="hl">20049699050</span>.',
+          id: '20049699050', montant: '15 000 FCFA', vu: 'oui', stamp: 'Payé', st: 'ok' },
+        { from: 'Capture envoyée par le client', icon: '✓', cls: 'fake', texte: 'Vous avez reçu 85 000 FCFA. Transaction Id: <span class="hl">20049611123</span>. Merci d\'utiliser MoMo.',
+          id: '20049611123', montant: '85 000 FCFA', vu: 'introuvable', stamp: 'Refusé', st: 'no' },
+        { from: 'Le client', icon: 'C', cls: 'chat', texte: 'C\'est envoyé hein ! Regarde, ID <span class="hl">20049700218</span>, tu peux me donner le colis.',
+          id: '20049700218', montant: '40 000 FCFA', vu: 'pas encore', stamp: 'Attends', st: 'wait' },
+      ],
+    },
+    en: {
+      'h1': 'Check before you deliver.', 'lead': 'A screenshot proves nothing. Here, your own account answers.',
+      'sc.head': 'Your account answered', 'sc.montant': 'Amount', 'sc.compte': 'On your account',
+      'sc.t0': 'Real payment', 'sc.t1': 'Fake screenshot', 'sc.t2': 'Not arrived yet',
+      'f.ref': 'Payment reference', 'f.refReleve': 'Transaction ID (SMS, Wise or PayPal receipt)', 'f.mic': 'Dictate the ID',
+      'f.payeur': "Last 4 digits of the customer's number", 'f.facultatif': '(optional)', 'f.montant': 'Amount you expect',
+      'f.devise': 'Currency', 'f.code': 'Store code', 'f.codePh': 'leave empty if you have none', 'f.go': 'Check the payment', 'f.busy': 'Asking your account…',
+      'rule': 'No green stamp, no goods. Even if the customer insists, even if they show you an SMS.', 'demo': 'To try it, tap a reference:',
+      'r.sum': 'Import a statement (manager)', 'r.p': 'MTN MoMo: the PDF statement from the app. Wise, PayPal, your bank or Orange Money: the CSV export. Kinyan recognises the document, checks it was not edited, then keeps the date, the amount and the ID. Never names.',
+      'r.file': 'Choose the statement (PDF or CSV)', 'r.devise': 'Currency if the file shows none', 'r.gerant': 'Manager code', 'r.go': 'Import the statement',
+      'r.ap': 'Kinyan does not know this statement yet. The AI can suggest how to read it: it only sees the column titles, never your amounts or names.',
+      'r.apGo': 'Suggest with AI', 'r.apOk': 'Looks right, import',
+      's.h': 'Real time by SMS', 's.p': 'Your Android phone forwards the "You have received…" SMS from MTN MoMo and Orange Money to Kinyan. A payment can then be checked seconds later, without waiting for the statement.',
+      's.plafond': 'Above this amount, wait for the statement (FCFA)', 's.aide': 'An SMS can be faked. Below this amount the SMS is enough; above it, Kinyan asks for the statement.',
+      's.go': 'Turn on real time',
+      's.e1': 'On the phone that receives the MoMo SMS, install the free app <b>SMS to URL Forwarder</b> (F-Droid or IzzyOnDroid).',
+      's.e2': 'Add a rule. <b>Sender</b>: <code>MobileMoney</code> (one more rule for <code>OrangeMoney</code> or <code>UBA</code>).',
+      's.e3': '<b>Text filter</b> (required): <code>(?i).*(recu|reçu|credit|debit|transaction id).*</code>. This way your MoMo login codes never leave your phone.',
+      's.e7': 'Save, then ask someone to send you 100 FCFA: the ID in their SMS should give "Paid".',
+      's.garde': 'This token will not be shown again. If you lose it, turn real time on again: the old one stops working.',
+      'k.h': 'Key for your site (WooCommerce)', 'k.p': 'Your site checks payments with this key, not with your store code. It can only check: if your site is hacked, revoke it and your codes stay safe.',
+      'k.go': 'Create a key', 'k.stop': 'Revoke the key', 'k.voir': 'Paste it in WooCommerce › Settings › Payments › Mobile Money:', 'k.garde': 'It will not be shown again. Creating a new one revokes the old one.',
+      'a.h': 'Three tricks, one answer.', 'a.p': 'The customer shows a proof. Kinyan does not look at it: it asks your own account whether the money is there.',
+      'a.r1': 'The edited screenshot', 'a.r1p': "A changed amount, a pasted name, yesterday's SMS. <b>Kinyan looks for the ID on your account</b>: if it is not there, it is refused, however good the picture looks.",
+      'a.r2': 'The receipt used twice', 'a.r2p': 'The same payment shown at two tills, or twice online. <b>An ID pays only once</b>, everywhere in your store.',
+      'a.r3': '"It\'s sent, look!"', 'a.r3p': 'The customer has not confirmed with their PIN yet, or the money is late. <b>Kinyan says wait</b> and checks again by itself. You deliver only once it has arrived.',
+      'b.h': 'Ready in ten minutes.', 'b.1': 'Create your space', 'b.1p': 'A store name and two codes: one for you, one for your cashiers. No email, no phone number asked.',
+      'b.2': 'Connect your payments', 'b.2p': 'Import your MoMo, Orange Money or bank statement, or let your phone forward payment SMS in real time.',
+      'b.3': 'Check, then deliver', 'b.3p': 'The cashier types or pastes the ID. Green stamp: you deliver. Otherwise, nothing leaves.',
+      'c.h': 'Wherever you take payments.', 'c.1': 'At the till', 'c.1p': "This page, on the cashier's phone. They can even dictate the ID.", 'c.1t': 'Browser',
+      'c.2': 'On your online store', 'c.2p': 'The WooCommerce extension confirms the order by itself when the money arrives.',
+      'c.3': 'In your app', 'c.3p': 'A simple API and an npm library, open source.',
+      'd.h': 'What Kinyan never does.', 'd.1': 'Touch your money', 'd.1p': 'Kinyan reads, it takes nothing. The money goes straight to your account, no middleman, no fee.',
+      'd.2': 'Keep names', 'd.2p': 'From statements, only the date, the amount and the ID are kept. No names, no full numbers.',
+      'd.3': 'Say "paid" by default', 'd.3p': 'Outage, doubt, network down: the answer is "wait". Never "deliver".',
+      'e.h': 'Your store, your space.', 'e.p': 'Free. Your link, your codes, your payments. Nobody else sees them.',
+      'i.sum': 'Create your store space (free)', 'i.p': 'You get your own link. Your statements and payments stay in your space; nobody else sees them.',
+      'i.nom': 'Store name', 'i.g': 'Manager code (to import statements)', 'i.gAide': 'At least 10 characters, with letters and digits. Keep it to yourself.',
+      'i.b': 'Store code (for your cashiers)', 'i.ok': 'I accept the <a href="/conditions" target="_blank">terms of use</a> (in French)', 'i.go': 'Create my space',
+      'foot.made': 'Open source, made in Cameroon.', 'foot.conf': 'Privacy (FR)', 'foot.cond': 'Terms of use (FR)',
+      'chip.demo': 'Demo', 'chip.releve': 'Statements', 'title': 'Check before you deliver',
+      'st.LIVRER': ['Paid', 'you can deliver'], 'st.ATTENDRE': ['Wait', "don't deliver yet"], 'st.NE_PAS_LIVRER': ['Refused', 'do not deliver'],
+      'm.reseau': 'No connection with the tool. Do not deliver yet.',
+      'm.idSms': 'ID taken from the SMS: {id}', 'm.idRien': 'No ID found in this text. Paste the SMS received after the payment.',
+      'v.nav': 'This browser cannot dictate. Type the ID.', 'v.refus': 'Microphone refused. Allow it in the browser, or type the ID.',
+      'v.ecoute': 'Listening…', 'v.sansNum': 'I heard "{t}", with no number in it. Say the digits one by one.', 'v.ok': 'I heard "{t}". Read the ID again, then check.',
+      'v.incompris': "I didn't understand. Type the ID.", 'v.dis': 'Say the digits of the ID, one by one. Tap again to finish.',
+      'g.codeD': 'Type your manager code first, above.', 'g.creation': 'Creating…', 'g.activation': 'Turning on…', 'g.revocation': 'Revoking…',
+      's.ok': 'On. Limit: {p} FCFA. Set up the app:', 'k.revoquee': 'Key revoked: your site cannot check until you create a new one.', 'k.creee': 'Key created.',
+      'r.lecture': 'Reading the file…', 'r.envoi': 'Sending…', 'r.controle': 'Checking the document…', 'r.impossible': 'Cannot read the file.',
+      'r.ok': '{profil}, valid. Imported: {n} line(s), including {r} payment(s) received, from {du} to {au}.',
+      'r.okAppris': '{profil}, valid and saved: next statements of this model will be recognised by themselves. Imported: {n} line(s), from {du} to {au}.',
+      'r.apRegarde': 'The AI is looking at the columns…', 'r.apProp': 'Suggestion for "{l}". Check that each role matches the right column:',
+      'roles': { id: 'Identifier', date: 'Date', time: 'Time', amount: 'Amount', credit: 'Money in', debit: 'Money out', currency: 'Currency', status: 'Status', direction: 'Direction' },
+      'i.cree': 'Space "{nom}" created. Your link: ', 'i.note': '. Save it and write down your two codes: without them nobody can reopen your space, not even us.',
+      'sc': [
+        { from: 'MobileMoney', icon: 'M', cls: '', texte: 'You have received 15,000 FCFA from A. NGONO (2376••••4321). Financial Transaction Id: <span class="hl">20049699050</span>.',
+          id: '20049699050', montant: '15,000 FCFA', vu: 'yes', stamp: 'Paid', st: 'ok' },
+        { from: 'Screenshot sent by the customer', icon: '✓', cls: 'fake', texte: 'You have received 85,000 FCFA. Transaction Id: <span class="hl">20049611123</span>. Thank you for using MoMo.',
+          id: '20049611123', montant: '85,000 FCFA', vu: 'not found', stamp: 'Refused', st: 'no' },
+        { from: 'The customer', icon: 'C', cls: 'chat', texte: "It's sent! Look, ID <span class=\"hl\">20049700218</span>, you can give me the parcel.",
+          id: '20049700218', montant: '40,000 FCFA', vu: 'not yet', stamp: 'Wait', st: 'wait' },
+      ],
+    },
+  };
+  // Raisons du serveur (en français) traduites par leur code, quand l'interface est en anglais.
+  const RAISON_EN = {
+    PAYE: r => `Money received on your account${r.recu ? ': ' + r.recu + ' ' + ($('devise').value === 'XAF' ? 'FCFA' : $('devise').value) : ''}.`,
+    DEJA_UTILISE: () => 'This reference was already used. One receipt pays only once.',
+    MONTANT_INSUFFISANT: r => `Amount too low${r.recu ? ': received ' + r.recu : ''}. Do not deliver.`,
+    INCONNU: () => 'No payment with this reference on YOUR account. A screenshot or SMS shown to you is not proof.',
+    EN_ATTENTE: () => 'The customer has not confirmed with their PIN yet. Wait for the confirmation, then check again.',
+    ABANDON: () => 'The customer has not confirmed for too long. Do not deliver. If the money arrives later, a new check will tell you.',
+    EXPIRE: () => 'The payment expired: the customer did not confirm in time. Ask them to pay again.',
+    ANNULE: () => 'The customer cancelled the payment. Nothing reached your account.',
+    ECHEC: () => 'The payment failed (low balance, wrong PIN or operator error). Nothing reached your account.',
+    REMBOURSE: () => 'This payment was refunded or disputed: the money is no longer on your account. Do not deliver.',
+    DEVISE: () => 'Different currency from the one expected. Do not deliver.',
+    TROP_ANCIEN: () => 'Payment too old. An old receipt can be reused: ask for a new payment.',
+    REF_INVALIDE: () => 'Empty or too short reference. Ask the customer for the reference on their receipt.',
+    MONTANT_INVALIDE: () => 'Invalid expected amount.',
+    PAYEUR_DIFFERENT: () => "The payer's number does not match this payment. Do not deliver: ask the customer for the ID of THEIR payment.",
+    SMS_SEUL: () => 'Payment seen by SMS only. Above your limit an SMS can be faked: import your statement to confirm, then check again.',
+    PAS_DANS_LE_RELEVE: () => 'This ID is not in the latest imported statement. Do not deliver yet: download an up-to-date statement and import it.',
+    ENVOYE: () => 'This ID is money that LEFT your account (purchase, withdrawal, transfer), not a payment received. Do not deliver.',
+    DOUBLON: () => 'This ID appears several times with different amounts in your statements. Do not deliver; check in your app.',
+    CLE_REFUSEE: () => 'Wrong or revoked API key.',
+  };
+  const HTTP_EN = { 401: 'Wrong store code.', 423: 'Too many wrong codes: access blocked for 15 minutes.', 429: 'Too many checks. Wait a minute.' };
+
+  let LANG = 'fr';
+  try { LANG = localStorage.getItem('kinyan-lang') || ((navigator.language || 'fr').toLowerCase().startsWith('fr') ? 'fr' : 'en'); } catch { LANG = 'fr'; }
+  if (!I18N[LANG]) LANG = 'fr';
+  const t = (k, v = {}) => { const s = I18N[LANG][k] ?? I18N.fr[k] ?? k; return typeof s === 'string' ? s.replace(/\{(\w+)\}/g, (_, n) => v[n] ?? '') : s; };
+  const appliquer = () => {
+    document.documentElement.lang = LANG;
+    document.querySelectorAll('[data-t]').forEach(el => { el.textContent = t(el.dataset.t); });
+    document.querySelectorAll('[data-th]').forEach(el => { el.innerHTML = t(el.dataset.th); });   // textes à nous, pas de saisie
+    document.querySelectorAll('[data-t-ph]').forEach(el => { el.placeholder = t(el.dataset.tPh); });
+    document.querySelectorAll('[data-t-aria]').forEach(el => { el.setAttribute('aria-label', t(el.dataset.tAria)); el.title = t(el.dataset.tAria); });
+    const L = $('lang'); L.dataset.lang = LANG;
+    L.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.l === LANG)));
+    if (typeof apresLangue === 'function') apresLangue();
+  };
+  const changerLangue = l => {
+    if (l === LANG) return;
+    LANG = l; try { localStorage.setItem('kinyan-lang', l); } catch {}
+    $('lang').dataset.lang = l;
+    const els = [...document.querySelectorAll('[data-t], [data-th]')].filter(el => el.offsetParent !== null);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { appliquer(); return; }
+    els.forEach(el => el.classList.add('swap-out'));
+    setTimeout(() => {
+      appliquer();
+      els.forEach((el, i) => setTimeout(() => el.classList.remove('swap-out'), Math.min(i * 14, 260)));
+    }, 200);
+  };
+  $('lang').addEventListener('click', e => { const b = e.target.closest('button[data-l]'); if (b) changerLangue(b.dataset.l); });
+
+  const STAMP = { LIVRER: 1, ATTENDRE: 1, NE_PAS_LIVRER: 1 };
+  let dernier = null;                                   // dernière réponse, pour la retraduire si on change de langue
+  const apresLangue = () => {
+    $('chip').textContent = { demo: t('chip.demo'), releve: t('chip.releve'), notchpay: 'Notch Pay', campay: 'CamPay', camerpay: 'CamerPay' }[MODE] || MODE;
+    document.title = (NOM ? NOM + ' · ' : '') + t('title') + (NOM ? '' : ' · Kinyan');
+    if (!$('pdf').files[0]) $('pdfName').textContent = t('r.file');
+    if (!$('go').disabled) $('go').textContent = t('f.go');
+    if (dernier) montrerVerdict(dernier);
+    if (typeof jouer === 'function' && RACINE) jouer(scIdx);
+  };
   if (MODE === 'demo') { $('demo').hidden = false; $('montant').value = '5000'; }
   if (MODE === 'releve') {
     $('carnet').hidden = false;
-    $('refLabel').textContent = 'ID de la transaction (SMS, reçu Wise ou PayPal)';
+    $('refLabel').dataset.t = 'f.refReleve';
     $('ref').placeholder = '20014285682';
   }
   $('demo').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') { $('ref').value = e.target.textContent; $('f').requestSubmit(); } });
@@ -307,7 +728,7 @@
     const v = $('ref').value;
     if (v.trim().length <= 40) return;                // un ID tapé à la main : on n'y touche pas
     const id = idDepuisTexte(v);
-    $('voixMsg').textContent = id ? `ID tiré du SMS : ${id}` : "Aucun ID trouvé dans ce texte. Colle le SMS reçu après le paiement.";
+    $('voixMsg').textContent = id ? t('m.idSms', { id }) : t('m.idRien');
     if (id) $('ref').value = id;
   });
   if (BASE.startsWith('/api/b/')) $('payeurRow').hidden = false;
@@ -316,24 +737,36 @@
     e.preventDefault();
     const f = $('f'), st = $('stamp'), res = $('res'), go = $('go');
     st.className = 'stamp'; res.className = ''; f.classList.remove('thud');
-    f.classList.add('busy'); go.disabled = true; go.textContent = 'Je demande à ton compte…';
-    let r;
+    f.classList.add('busy'); go.disabled = true; go.textContent = t('f.busy');
+    let r, http;
     try {
       try { sessionStorage.setItem('kinyan-code' + BASE, $('code').value); } catch {}
-      const http = await fetch(BASE + '/verifier', { method: 'POST', headers: { 'content-type': 'application/json' },
+      http = await fetch(BASE + '/verifier', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ reference: $('ref').value, montant: $('montant').value.replace(/\s/g, ''), devise: $('devise').value, code: $('code').value, payeur: $('payeur').value.replace(/\D/g, '') }) });
-      r = await http.json();
-    } catch { r = { verdict: 'ATTENDRE', raison: "Pas de connexion avec l'outil. Ne livre pas encore." }; }
-    const v = STAMP[r.verdict] ? r.verdict : 'NE_PAS_LIVRER';
-    st.innerHTML = ''; st.append(STAMP[v][0]); const s = document.createElement('small'); s.textContent = STAMP[v][1]; st.append(s);
-    res.querySelector('.why').textContent = r.raison || '';
-    const al = res.querySelector('.alerte'); al.textContent = r.alerte || ''; al.hidden = !r.alerte;
+      r = await http.json(); r.http = http.status;
+    } catch { r = { verdict: 'ATTENDRE', reseau: true }; }
+    dernier = r;
+    const v = montrerVerdict(r);
     f.classList.remove('busy'); void st.offsetWidth;
     st.className = 'stamp on ' + v; f.classList.add('thud'); res.className = 'show ' + v;
     if (navigator.vibrate) navigator.vibrate(v === 'NE_PAS_LIVRER' ? [120, 60, 120] : v === 'LIVRER' ? 40 : 0);
-    go.disabled = false; go.textContent = 'Vérifier le paiement';
+    go.disabled = false; go.textContent = t('f.go');
   });
-  ['ref', 'montant', 'devise'].forEach(id => $(id).addEventListener('input', () => { $('stamp').className = 'stamp'; $('res').className = ''; }));
+  // Tampon et raison, dans la langue choisie. Le serveur répond en français : en anglais, on traduit par le code.
+  function montrerVerdict(r) {
+    const st = $('stamp'), res = $('res');
+    const v = STAMP[r.verdict] ? r.verdict : 'NE_PAS_LIVRER';
+    const [mot, sous] = t('st.' + v);
+    st.innerHTML = ''; st.append(mot); const s = document.createElement('small'); s.textContent = sous; st.append(s);
+    let raison = r.reseau ? t('m.reseau') : r.raison || '';
+    if (LANG === 'en' && !r.reseau) raison = (RAISON_EN[r.statut] && RAISON_EN[r.statut](r)) || HTTP_EN[r.http] || raison;
+    res.querySelector('.why').textContent = raison;
+    const al = res.querySelector('.alerte');
+    al.textContent = r.alerte ? (LANG === 'en' ? 'This payment had been refused earlier, then the money arrived. If the customer left without the goods, call them back.' : r.alerte) : '';
+    al.hidden = !r.alerte;
+    return v;
+  }
+  ['ref', 'montant', 'devise'].forEach(id => $(id).addEventListener('input', () => { $('stamp').className = 'stamp'; $('res').className = ''; dernier = null; }));
 
   // Relevé : même regroupement que linesFromPdfItems (src/statement.mjs), à garder identique.
   const lignes = items => {
@@ -369,33 +802,32 @@
   $('mic').addEventListener('click', async () => {
     const msg = $('voixMsg');
     if (rec) { rec.stop(); return; }
-    if (!navigator.mediaDevices?.getUserMedia) { msg.textContent = "Ce navigateur ne permet pas la dictée. Tape l'ID."; return; }
+    if (!navigator.mediaDevices?.getUserMedia) { msg.textContent = t('v.nav'); return; }
     let flux;
     try { flux = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch { msg.textContent = "Micro refusé. Autorise le micro dans le navigateur, ou tape l'ID."; return; }
+    catch { msg.textContent = t('v.refus'); return; }
     morceaux = []; rec = new MediaRecorder(flux);
     rec.ondataavailable = e => morceaux.push(e.data);
     rec.onstop = async () => {
       clearTimeout(arret); flux.getTracks().forEach(t => t.stop()); $('mic').classList.remove('rec');
       const blob = new Blob(morceaux, { type: rec.mimeType }); rec = null;
-      msg.textContent = 'Je t\'écoute…';
+      msg.textContent = t('v.ecoute');
       try {
         const http = await fetch(BASE + '/voix', { method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ audio: await wav(blob), code: $('code').value }) });
         const r = await http.json();
         if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
-        if (!r.id) { msg.textContent = `J'ai compris « ${r.texte} », sans numéro dedans. Dis les chiffres un par un.`; return; }
+        if (!r.id) { msg.textContent = t('v.sansNum', { t: r.texte }); return; }
         $('ref').value = r.id; $('ref').focus();
-        msg.textContent = `J'ai compris « ${r.texte} ». Relis l'ID, puis vérifie.`;
-      } catch (err) { msg.textContent = err.message || "Je n'ai pas compris. Tape l'ID."; }
+        msg.textContent = t('v.ok', { t: r.texte });
+      } catch (err) { msg.textContent = err.message || t('v.incompris'); }
     };
-    rec.start(); $('mic').classList.add('rec'); msg.textContent = 'Dis les chiffres de l\'ID, un par un. Touche encore pour finir.';
+    rec.start(); $('mic').classList.add('rec'); msg.textContent = t('v.dis');
     arret = setTimeout(() => rec && rec.stop(), 8000);
   });
 
   // ---- Apprendre un relevé inconnu avec l'IA (CSV) : l'IA ne voit que l'en-tête et le type des cellules
   let csvEnCours = null, proposition = null;
-  const ROLES_FR = { id: 'Identifiant', date: 'Date', time: 'Heure', amount: 'Montant', credit: 'Entrées', debit: 'Sorties', currency: 'Devise', status: 'Statut', direction: 'Sens' };
   const apercu = texte => {
     const sep = [';', '\t', ','].sort((a, b) => texte.split('\n')[0].split(b).length - texte.split('\n')[0].split(a).length)[0];
     const lignes = texte.split(/\r?\n/).filter(l => l.trim()).slice(0, 34).map(l => l.split(sep).map(c => c.replace(/^"|"$/g, '').trim()));
@@ -406,7 +838,7 @@
     return { entete: lignes[at] || [], types: lignes.slice(at + 1, at + 4).map(r => r.map(type)) };
   };
   $('apGo').addEventListener('click', async () => {
-    const go = $('apGo'); go.disabled = true; $('apMsg').textContent = "L'IA regarde les colonnes…";
+    const go = $('apGo'); go.disabled = true; $('apMsg').textContent = t('r.apRegarde');
     try {
       const http = await fetch(BASE + '/releve/apprendre', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code: $('codeGerant').value, ...apercu(csvEnCours) }) });
@@ -414,23 +846,23 @@
       if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
       proposition = r;
       const dl = $('apListe'); dl.innerHTML = '';
-      for (const [k, v] of Object.entries(r.colonnes)) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = ROLES_FR[k] || k; dd.textContent = v; dl.append(dt, dd); }
-      $('apMsg').textContent = `Proposition pour « ${r.label} ». Vérifie que chaque rôle correspond à la bonne colonne :`;
+      for (const [k, v] of Object.entries(r.colonnes)) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = t('roles')[k] || k; dd.textContent = v; dl.append(dt, dd); }
+      $('apMsg').textContent = t('r.apProp', { l: r.label });
       go.hidden = true; $('apOk').hidden = false;
     } catch (err) { $('apMsg').textContent = err.message; }
     go.disabled = false;
   });
   $('apOk').addEventListener('click', async () => {
-    const msg = $('relMsg'); $('apOk').disabled = true; msg.className = ''; msg.textContent = 'Contrôle du document…';
+    const msg = $('relMsg'); $('apOk').disabled = true; msg.className = ''; msg.textContent = t('r.controle');
     try {
       const http = await fetch(BASE + '/releve', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code: $('codeGerant').value, devise: $('deviseReleve').value, format: 'csv', texte: csvEnCours,
           colonnes: proposition.colonnes, label: proposition.label, valider: true }) });
       const r = await http.json();
       if (!http.ok) { const e = new Error(r.erreur || 'Erreur ' + http.status); e.controles = r.controles; throw e; }
-      const d = s => new Date(s).toLocaleString('fr-FR', { timeZone: 'Africa/Douala', dateStyle: 'short', timeStyle: 'short' });
+      const d = s => new Date(s).toLocaleString(LANG === 'en' ? 'en-GB' : 'fr-FR', { timeZone: 'Africa/Douala', dateStyle: 'short', timeStyle: 'short' });
       msg.className = 'ok'; montrer(r.controles); $('apprendre').hidden = true;
-      msg.textContent = `${r.profil}, conforme et retenu : les prochains relevés de ce modèle seront reconnus seuls. Importé : ${r.lignes} ligne${r.lignes > 1 ? 's' : ''}, du ${d(r.du)} au ${d(r.au)}.`;
+      msg.textContent = t('r.okAppris', { profil: r.profil, n: r.lignes, du: d(r.du), au: d(r.au) });
     } catch (err) { msg.className = 'ko'; msg.textContent = err.message; montrer(err.controles); }
     $('apOk').disabled = false;
   });
@@ -440,7 +872,7 @@
   if ('__INSCRIPTION__' === 'oui') $('inscription').hidden = false;
   $('insc').addEventListener('submit', async e => {
     e.preventDefault();
-    const msg = $('iMsg'), go = $('iGo'); go.disabled = true; msg.style.color = ''; msg.textContent = 'Création…';
+    const msg = $('iMsg'), go = $('iGo'); go.disabled = true; msg.style.color = ''; msg.textContent = t('g.creation');
     try {
       const http = await fetch('/api/inscription', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ nom: $('iNom').value, codeGerant: $('iGerant').value, codeBoutique: $('iBoutique').value, accepte: $('iOk').checked }) });
@@ -449,7 +881,7 @@
       const lien = location.origin + r.lien;
       msg.style.color = 'var(--ok)'; msg.textContent = '';
       const a = document.createElement('a'); a.href = r.lien; a.textContent = lien;
-      msg.append(`Espace « ${r.nom} » créé. Ton lien : `, a, '. Enregistre-le et note tes deux codes : sans eux, personne ne peut rouvrir ton espace, pas même nous.');
+      msg.append(t('i.cree', { nom: r.nom }), a, t('i.note'));
       $('insc').querySelectorAll('input').forEach(i => { if (i.type !== 'checkbox') i.value = ''; });
     } catch (err) { msg.style.color = 'var(--no)'; msg.textContent = err.message; }
     go.disabled = false;
@@ -459,9 +891,9 @@
   // ---- Temps réel par SMS (espace boutique seulement)
   if (MODE === 'releve' && BASE.startsWith('/api/b/')) $('smsZone').hidden = false;
   $('smsGo').addEventListener('click', async () => {
-    const msg = $('smsMsg'), go = $('smsGo'); go.disabled = true; msg.style.color = ''; msg.textContent = 'Activation…';
+    const msg = $('smsMsg'), go = $('smsGo'); go.disabled = true; msg.style.color = ''; msg.textContent = t('g.activation');
     try {
-      if (!$('codeGerant').value) throw new Error("Tape d'abord ton code gérant, plus haut.");
+      if (!$('codeGerant').value) throw new Error(t('g.codeD'));
       const http = await fetch(BASE + '/sms/activer', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code: $('codeGerant').value, plafond: $('smsPlafond').value }) });
       const r = await http.json();
@@ -470,7 +902,7 @@
       $('smsEntete').textContent = JSON.stringify(r.entetes);
       $('smsModele').textContent = r.modele;
       $('smsEtapes').hidden = false; $('smsGarde').hidden = false;
-      msg.style.color = 'var(--ok)'; msg.textContent = `Activé. Plafond : ${Number(r.plafond).toLocaleString('fr-FR')} FCFA. Configure l'appli :`;
+      msg.style.color = 'var(--ok)'; msg.textContent = t('s.ok', { p: Number(r.plafond).toLocaleString(LANG === 'en' ? 'en-GB' : 'fr-FR') });
     } catch (err) { msg.style.color = 'var(--no)'; msg.textContent = err.message; }
     go.disabled = false;
   });
@@ -478,16 +910,16 @@
   // ---- Clé d'API pour un site marchand (espace boutique seulement)
   if (MODE === 'releve' && BASE.startsWith('/api/b/')) $('cleZone').hidden = false;
   const cle = async revoquer => {
-    const msg = $('cleMsg'); msg.style.color = ''; msg.textContent = revoquer ? 'Révocation…' : 'Création…'; $('cleVoir').hidden = true;
+    const msg = $('cleMsg'); msg.style.color = ''; msg.textContent = revoquer ? t('g.revocation') : t('g.creation'); $('cleVoir').hidden = true;
     try {
-      if (!$('codeGerant').value) throw new Error("Tape d'abord ton code gérant, plus haut.");
+      if (!$('codeGerant').value) throw new Error(t('g.codeD'));
       const http = await fetch(BASE + '/cle', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code: $('codeGerant').value, revoquer }) });
       const r = await http.json();
       if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
       msg.style.color = 'var(--ok)';
-      if (revoquer) { msg.textContent = 'Clé révoquée : ton site ne peut plus vérifier tant que tu n\'en crées pas une nouvelle.'; return; }
-      msg.textContent = 'Clé créée.'; $('cleTexte').textContent = r.cle; $('cleVoir').hidden = false;
+      if (revoquer) { msg.textContent = t('k.revoquee'); return; }
+      msg.textContent = t('k.creee'); $('cleTexte').textContent = r.cle; $('cleVoir').hidden = false;
     } catch (err) { msg.style.color = 'var(--no)'; msg.textContent = err.message; }
   };
   $('cleGo').addEventListener('click', () => cle(false));
@@ -503,10 +935,10 @@
     }
     ul.hidden = !(controles && controles.length);
   };
-  $('pdf').addEventListener('change', () => { $('pdfName').textContent = $('pdf').files[0]?.name || 'Choisir le relevé (PDF ou CSV)'; });
+  $('pdf').addEventListener('change', () => { $('pdfName').textContent = $('pdf').files[0]?.name || t('r.file'); });
   $('releve').addEventListener('submit', async e => {
     e.preventDefault();
-    const msg = $('relMsg'), go = $('relGo'), file = $('pdf').files[0]; go.disabled = true; msg.className = ''; msg.textContent = 'Lecture du fichier…';
+    const msg = $('relMsg'), go = $('relGo'), file = $('pdf').files[0]; go.disabled = true; msg.className = ''; msg.textContent = t('r.lecture');
     try {
       const post = async body => {
         const http = await fetch(BASE + '/releve', { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -521,8 +953,7 @@
         const buf = await file.arrayBuffer();
         let texte = new TextDecoder('utf-8').decode(buf);
         if (texte.includes('\ufffd')) texte = new TextDecoder('windows-1252').decode(buf);
-        msg.textContent = 'Envoi…';
-        msg.textContent = 'Contrôle du document…';
+        msg.textContent = t('r.controle');
         csvEnCours = texte; $('apprendre').hidden = true; $('apGo').hidden = false; $('apOk').hidden = true; $('apListe').innerHTML = '';
         try { r = await post({ format: 'csv', texte }); }
         catch (e) { if (/non reconnu/i.test(e.message)) $('apprendre').hidden = false; throw e; }
@@ -551,16 +982,57 @@
         out.push([d[0].trim(), reste.trim().split('  ')[0], m[1], m[2], ...apres].join('  '));
       }
       const texte = out.join('\n');
-      msg.textContent = 'Contrôle du document…';
+      msg.textContent = t('r.controle');
       r = await post({ format: 'pdf', texte, meta });
       }
-      const d = s => new Date(s).toLocaleString('fr-FR', { timeZone: 'Africa/Douala', dateStyle: 'short', timeStyle: 'short' });
+      const d = s => new Date(s).toLocaleString(LANG === 'en' ? 'en-GB' : 'fr-FR', { timeZone: 'Africa/Douala', dateStyle: 'short', timeStyle: 'short' });
       msg.className = 'ok';
       montrer(r.controles);
-      msg.textContent = `${r.profil}, conforme. Importé : ${r.lignes} ligne${r.lignes > 1 ? 's' : ''}, dont ${r.recus} paiement${r.recus > 1 ? 's' : ''} reçu${r.recus > 1 ? 's' : ''}, du ${d(r.du)} au ${d(r.au)}.`;
-    } catch (err) { msg.className = 'ko'; msg.textContent = err.message || 'Lecture impossible.'; montrer(err.controles); }
+      msg.textContent = t('r.ok', { profil: r.profil, n: r.lignes, r: r.recus, du: d(r.du), au: d(r.au) });
+    } catch (err) { msg.className = 'ko'; msg.textContent = err.message || t('r.impossible'); montrer(err.controles); }
     go.disabled = false;
   });
+
+  // ---------- La scène de l'accueil : trois cas qui se rejouent ----------
+  const RACINE = '__INSCRIPTION__' === 'oui';
+  let scIdx = 0, scTimers = [], scPause = false;
+  const DUREE = 5600;
+  const scene = $('scene');
+  const jouer = i => {
+    scTimers.forEach(clearTimeout); scTimers = [];
+    scIdx = i; const c = t('sc')[i];
+    scene.className = 'scene';
+    $('sSms').className = 'sms ' + c.cls; $('sFrom').textContent = c.from; $('sIcon').textContent = c.icon;
+    $('sTexte').innerHTML = c.texte;                                   // texte à nous (I18N), pas de saisie
+    $('sId').textContent = c.id; $('sMontant').textContent = c.montant; $('sVu').textContent = c.vu;
+    $('sVu').style.color = c.st === 'ok' ? 'var(--ok)' : c.st === 'no' ? 'var(--no)' : 'var(--wait)';
+    const s = $('sStamp'); s.className = 'mini-stamp ' + c.st; s.textContent = c.stamp;
+    $('tabs').querySelectorAll('button').forEach(b => {
+      const on = Number(b.dataset.s) === i; b.setAttribute('aria-selected', String(on));
+      const bar = b.querySelector('i'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = '';
+    });
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { scene.classList.add('s1', 's2', 's3', 's4', 's5'); return; }
+    [[80, 's1'], [750, 's2'], [1300, 's3'], [1800, 's4'], [2800, 's5']].forEach(([ms, cl]) => scTimers.push(setTimeout(() => scene.classList.add(cl), ms)));
+    scTimers.push(setTimeout(suite, DUREE));
+  };
+  const suite = () => {
+    if (scPause) { scTimers.push(setTimeout(suite, 400)); return; }
+    scene.classList.add('out');
+    scTimers.push(setTimeout(() => jouer((scIdx + 1) % 3), 380));
+  };
+  if (RACINE) {
+    $('vitrine').hidden = false; $('accueil').hidden = false; document.body.classList.add('racine');
+    document.documentElement.style.setProperty('--dur', DUREE + 'ms');
+    $('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (b) jouer(Number(b.dataset.s)); });
+    scene.addEventListener('mouseenter', () => { scPause = true; $('tabs').classList.add('paused'); });
+    scene.addEventListener('mouseleave', () => { scPause = false; $('tabs').classList.remove('paused'); });
+    // Les sections apparaissent quand on les atteint
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('vu'); io.unobserve(e.target); } }), { threshold: .12 });
+    document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+  }
+
+  appliquer();
+  if (RACINE) jouer(0);
 </script>
 </body>
 </html>
