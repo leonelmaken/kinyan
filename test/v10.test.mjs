@@ -58,3 +58,8 @@ test('vraie alerte UBA : débit vers MoMo, référence prise dans Desc', () => {
   assert.equal(c.sens, 'recu');
   assert.equal(c.amount.minor, 25000n);
 });
+
+test('code de connexion MTN (même expéditeur) : jamais pris pour un paiement', () => {
+  const r = parseSmsPaiement({ from: 'MobileMoney', text: "<#> Y'ello. Entrez le code suivant:0000 pour completer votre login. Soyez prudent. NE PARTAGEZ PAS ce code." });
+  assert.equal(r.ok, false);
+});
