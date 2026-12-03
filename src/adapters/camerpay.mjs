@@ -11,19 +11,15 @@
 // être rejoué. Kinyan ne fait donc JAMAIS confiance au corps : il relit le statut (refresh) avant d'agir.
 import crypto from 'node:crypto';
 import { toDecimal } from '../money.mjs';
+import { httpClient } from '../http.mjs';
 import { transition, applyProviderStatus, markUnknown, normalizeStatus, amountFrom } from '../payment.mjs';
 
 export function camerpayProvider({ baseUrl = 'https://camerpay.biz/api', token, webhookSecret, callbackUrl, returnUrl,
   paymentMethod, fetchImpl = fetch, timeoutMs = 30000 }) {
   if (!token) throw new Error('CamerPay : jeton manquant (mets-le dans ton .env)');
 
-  async function call(method, path, body) {
-    const r = await fetchImpl(baseUrl.replace(/\/$/, '') + path, { method, signal: AbortSignal.timeout(timeoutMs),
-      headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'content-type': 'application/json' },
-      body: body ? JSON.stringify(body) : undefined });
-    let json = null; try { json = await r.json(); } catch { }
-    return { status: r.status, json };
-  }
+  const http = httpClient({ baseUrl, headers: { authorization: `Bearer ${token}` }, fetchImpl, timeoutMs });
+  const call = (method, path, body) => http(method, path, { body });
   const txOf = j => j?.transaction || j?.data || j;
   const toRemote = t => ({ status: normalizeStatus(t.status), rawStatus: t.status, reference: t.uuid ?? null,
     amount: amountFrom(t.amount, t.currency || 'XAF'), createdAt: t.created_at ?? null, completedAt: t.completed_at ?? t.updated_at ?? null });

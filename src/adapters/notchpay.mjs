@@ -8,18 +8,14 @@
 // Non documenté (à confirmer en bac à sable) : refus ou non d'une `reference` déjà utilisée.
 import crypto from 'node:crypto';
 import { toDecimal } from '../money.mjs';
+import { httpClient } from '../http.mjs';
 import { transition, applyProviderStatus, markUnknown, normalizeStatus, amountFrom } from '../payment.mjs';
 
 export function notchpayProvider({ baseUrl = 'https://api.notchpay.co', publicKey, webhookSecret, callbackUrl, fetchImpl = fetch, timeoutMs = 20000 }) {
   if (!publicKey) throw new Error('Notch Pay : clé publique manquante (mets-la dans ton .env)');
 
-  async function call(method, path, body) {
-    const r = await fetchImpl(baseUrl + path, { method, signal: AbortSignal.timeout(timeoutMs),
-      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: publicKey },
-      body: body ? JSON.stringify(body) : undefined });
-    let json = null; try { json = await r.json(); } catch { }
-    return { status: r.status, json };
-  }
+  const http = httpClient({ baseUrl, headers: { authorization: publicKey }, fetchImpl, timeoutMs });
+  const call = (method, path, body) => http(method, path, { body });
   const toRemote = t => ({ status: normalizeStatus(t.status), rawStatus: t.status, reference: t.reference,
     amount: amountFrom(t.amount, t.currency), createdAt: t.created_at ?? null, completedAt: t.completed_at ?? null });
 

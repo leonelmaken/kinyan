@@ -22,6 +22,7 @@ export function memoryStore() {
     claim(ref, info) { if (used.has(ref)) return false; used.set(ref, info); return true; },
     getNote: ref => notes.get(ref) ?? null,
     setNote(ref, info) { notes.set(ref, { ...(notes.get(ref) ?? {}), ...info }); },
+    firstSeen(k) { const kk = `webhook:${k}`; if (notes.has(kk)) return false; notes.set(kk, true); return true; },
   };
 }
 
@@ -43,6 +44,7 @@ export function fileStore(path) {
       return true;
     },
     getNote: ref => used[NOTES]?.[ref] ?? null,
+    firstSeen(k) { const kk = `webhook:${k}`; if (used[NOTES]?.[kk]) return false; used[NOTES] = { ...(used[NOTES] ?? {}), [kk]: new Date().toISOString() }; save(); return true; },
     setNote(ref, info) { used[NOTES] = { ...(used[NOTES] ?? {}), [ref]: { ...(used[NOTES]?.[ref] ?? {}), ...info } }; save(); },
   };
 }
@@ -62,10 +64,10 @@ const keyOf = ref => clean(ref).toUpperCase().replace(/[\s\-_.]/g, '');
 export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 72, pendingTimeoutMinutes = 15, now = () => Date.now() }) {
   if (!provider?.lookup) throw new Error('Le fournisseur doit savoir lire un paiement (lookup)');
   const no = (raison, extra = {}) => ({ verdict: VERDICTS.NE_PAS_LIVRER, raison, ...extra });
-  const getNote = key => (typeof store.getNote === 'function' ? store.getNote(key) : null);
-  const setNote = (key, info) => { if (typeof store.setNote === 'function') store.setNote(key, info); };
-  const refuse = (key, code, raison, extra = {}) => {      // un refus est noté : si l'argent arrive plus tard, on prévient
-    setNote(key, { refusedAt: new Date(now()).toISOString(), refusedFor: code });
+  const getNote = async key => (typeof store.getNote === 'function' ? store.getNote(key) : null);
+  const setNote = async (key, info) => { if (typeof store.setNote === 'function') await store.setNote(key, info); };
+  const refuse = async (key, code, raison, extra = {}) => {      // un refus est noté : si l'argent arrive plus tard, on prévient
+    await setNote(key, { refusedAt: new Date(now()).toISOString(), refusedFor: code });
     return no(raison, { statut: code, ...extra });
   };
 
@@ -77,7 +79,7 @@ export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 
       try { expected = money(String(expectedAmount), currency); } catch { return no('Montant attendu invalide.'); }
 
       const key = keyOf(ref);
-      const already = store.get(key);
+      const already = await store.get(key);
       if (already) return no(`Cette référence a déjà servi le ${new Date(already.at).toLocaleString('fr-FR')}. Un même reçu ne paie qu'une fois.`, { deja: already });
 
       let t;
@@ -89,10 +91,10 @@ export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 
       if (t.status === 'reversed') return refuse(key, 'REMBOURSE', "Ce paiement a été remboursé ou contesté : l'argent n'est plus sur ton compte. Ne livre pas.");
       if (t.status !== 'completed') {
         // Attente : depuis quand ? Date du fournisseur si elle existe, sinon la première fois qu'on l'a vue en attente.
-        const note = getNote(key);
+        const note = await getNote(key);
         let since = Date.parse(t.createdAt || '');
         if (!Number.isFinite(since)) since = Date.parse(note?.pendingSince || '');
-        if (!Number.isFinite(since)) { since = now(); setNote(key, { pendingSince: new Date(since).toISOString() }); }
+        if (!Number.isFinite(since)) { since = now(); await setNote(key, { pendingSince: new Date(since).toISOString() }); }
         const minutes = Math.floor((now() - since) / 60_000);
         if (minutes >= pendingTimeoutMinutes)
           return refuse(key, 'ABANDON', `Le client n'a pas validé depuis ${minutes} min. Ne livre pas. Si l'argent arrive plus tard, une nouvelle vérification te le dira.`, { attenteMinutes: minutes });
@@ -109,11 +111,11 @@ export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 
 
       // Dernière barrière : on « consomme » la référence. Si une autre caisse l'a prise entre-temps, on refuse.
       const info = { at: new Date(now()).toISOString(), montant: toDecimal(t.amount), devise: t.amount.currency, caisse: cashier };
-      if (!store.claim(key, info)) return no('Cette référence vient juste d\'être utilisée à une autre caisse.');
+      if (!(await store.claim(key, info))) return no('Cette référence vient juste d\'être utilisée à une autre caisse.');
       const plus = t.amount.minor > expected.minor ? ` (le client a payé ${format(t.amount)}, plus que prévu)` : '';
       const ok = { verdict: VERDICTS.LIVRER, statut: 'PAYE', raison: `Argent bien reçu sur ton compte : ${format(t.amount)}${plus}.`, recu: toDecimal(t.amount) };
       // Succès tardif : on avait dit « ne livre pas » (attente trop longue, expiré…) et l'argent est arrivé ensuite.
-      const note = getNote(key);
+      const note = await getNote(key);
       if (note?.refusedAt)
         ok.alerte = `Ce paiement avait été refusé le ${new Date(note.refusedAt).toLocaleString('fr-FR')}, puis l'argent est arrivé. Si le client est reparti sans marchandise, rappelle-le.`;
       return ok;

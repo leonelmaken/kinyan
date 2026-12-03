@@ -3,6 +3,7 @@
 // des notifications, refus ou non d'une external_reference déjà utilisée, forme de l'historique.
 import crypto from 'node:crypto';
 import { toDecimal } from '../money.mjs';
+import { httpClient } from '../http.mjs';
 import { transition, applyProviderStatus, markUnknown, normalizeStatus, amountFrom } from '../payment.mjs';
 
 export function campayProvider({ baseUrl = 'https://demo.campay.net', username, password, webhookKey, fetchImpl = fetch, timeoutMs = 20000 }) {
@@ -15,13 +16,12 @@ export function campayProvider({ baseUrl = 'https://demo.campay.net', username, 
     if (r.status !== 200) throw new Error(`CamPay : authentification refusée (${r.status})`);
     const j = await r.json(); token = j.token; tokenExp = Date.now() + Number(j.expires_in || 3600) * 1000; return token;
   }
+  const http = httpClient({ baseUrl, fetchImpl, timeoutMs });
   async function call(method, path, body) {
     for (const retry of [false, true]) {
-      const r = await fetchImpl(baseUrl + path, { method, signal: AbortSignal.timeout(timeoutMs),
-        headers: { 'content-type': 'application/json', authorization: `Token ${await auth(retry)}` }, body: body ? JSON.stringify(body) : undefined });
+      const r = await http(method, path, { body, headers: { authorization: `Token ${await auth(retry)}` } });
       if (r.status === 401 && !retry) continue;             // jeton expiré : rien n'a été créé, relancer est sûr
-      let json = null; try { json = await r.json(); } catch { }
-      return { status: r.status, json };
+      return r;
     }
   }
   const toRemote = t => ({ status: normalizeStatus(t.status), reference: t.reference, amount: amountFrom(t.amount, t.currency) });

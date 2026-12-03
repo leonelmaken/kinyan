@@ -88,3 +88,7 @@ Statuts : `PENDING`, `SUCCESSFUL`, `FAILED`. Montants : entiers. Numéros : `237
 - Le dialecte CamPay est construit à partir de SDK publics, pas d'un accès à CamPay : les points « à confirmer » ci-dessus doivent être validés sur un compte de démo avant de s'y fier à 100 %.
 - Les versements (payouts) ne sont pas encore simulés.
 - 9/9 ne prouve pas l'absence de bug ; 1 échec prouve qu'il y en a un.
+
+## Secours et double débit
+
+`node crash-test/basculement.mjs [nombre] [graine]` rejoue les mêmes paiements avec une bascule naïve vers le PSP de secours et avec Kinyan, puis écrit `rapport-basculement.md`.

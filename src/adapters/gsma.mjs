@@ -4,20 +4,16 @@
 //  - réponse perdue : GET /responses/{clientCorrelationId} retrouve la ressource créée
 //  - statut : GET /requeststates/{serverCorrelationId} puis GET /transactions/{reference}
 import { toDecimal } from '../money.mjs';
+import { httpClient } from '../http.mjs';
 import { transition, applyProviderStatus, markUnknown, normalizeStatus, amountFrom } from '../payment.mjs';
 
 export function gsmaProvider({ baseUrl, headers = {}, callbackUrl = null, paths = {}, fetchImpl = fetch, timeoutMs = 20000 }) {
   const P = { responses: '/responses', requestStates: '/requeststates', transactions: '/transactions', ...paths };
 
-  async function call(method, path, { body, correlationId } = {}) {
-    const h = { 'content-type': 'application/json', accept: 'application/json', ...headers };
-    if (correlationId) h['X-CorrelationID'] = correlationId;
-    if (callbackUrl && method === 'POST') h['X-Callback-URL'] = callbackUrl;
-    const url = path.startsWith('http') ? path : baseUrl + path;
-    const r = await fetchImpl(url, { method, headers: h, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs) });
-    let json = null; try { json = await r.json(); } catch { }
-    return { status: r.status, json };
-  }
+  const http = httpClient({ baseUrl, headers, fetchImpl, timeoutMs });
+  const call = (method, path, { body, correlationId } = {}) => http(method, path, { body, headers: {
+    ...(correlationId ? { 'X-CorrelationID': correlationId } : {}),
+    ...(callbackUrl && method === 'POST' ? { 'X-Callback-URL': callbackUrl } : {}) } });
 
   const toRemote = tx => ({ status: normalizeStatus(tx.transactionStatus), reference: tx.transactionReference,
     amount: amountFrom(tx.amount, tx.currency) });

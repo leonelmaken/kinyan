@@ -39,7 +39,7 @@ Statuts intermédiaires (v0.3) :
 - **Succès tardif** : si l'argent arrive après un refus, la vérification suivante dit « livrer » avec une `alerte` (« rappelle le client »).
 
 Garanties : en cas de panne, jamais « livrer » ; un même reçu ne sert qu'une fois, même tapé autrement (`mp-12 34` = `MP1234`) ou à deux caisses en même temps.
-Plusieurs serveurs : remplace `fileStore` par une table avec contrainte UNIQUE sur la référence.
+Plusieurs caisses ou serveurs : `sqlStore({ query })` avec ta connexion PostgreSQL (`pg`). La base elle-même garantit qu'un reçu ne sert qu'une fois.
 
 **Testé en bac à sable (déc. 2026) :**
 - **CamPay (demo.campay.net)** : la lecture `GET /api/transaction/{ref}/` fonctionne ; une référence inconnue (403 « Invalid transaction reference ») est traitée comme introuvable. ⚠️ Le bac à sable CamPay renvoie toujours un montant `0.00`, même pour un paiement réussi (CamPay : « le demo est juste pour les tests »). Kinyan refuse alors de dire « livrer » : c'est voulu (fail-closed). En compte Live, le vrai montant est renvoyé.
@@ -89,6 +89,9 @@ Kinyan calcule et propose ; il ne déplace jamais l'argent lui-même.
 | `src/adapters/campay.mjs` | Traducteur CamPay (Cameroun) |
 | `src/adapters/camerpay.mjs` | Traducteur CamerPay, écrit d'après le SDK officiel (**pas encore testé sur un vrai compte**) |
 | `src/orchestrator.mjs` | Plusieurs PSP pour un paiement (principal + secours) sans double débit, doublons repérés et listés à rembourser |
+| `src/sqlstore.mjs` | Registre en base (PostgreSQL) : un reçu ne sert qu'une fois même avec plusieurs caisses ou serveurs ; journal des webhooks |
+| `src/webhooks.mjs` | Notification signée, rejeu bloqué, corps jamais cru (on relit le statut) |
+| `src/http.mjs` | Client HTTP commun à tous les traducteurs |
 | `src/treasury.mjs` | Total des wallets contre soldes réels des PSP, choix du PSP qui paie un retrait, plan de rééquilibrage |
 | `src/adapters/notchpay.mjs` | Traducteur Notch Pay (signature `X-Notch-Signature` vérifiée) |
 | `src/verify.mjs` | Vérificateur « livrer / attendre / ne pas livrer », registre anti-réutilisation des reçus |
@@ -120,7 +123,8 @@ authorize(m, { amount: money('30000', 'XAF'), counterparty: 'ENEO', type: 'billp
 
 ## Preuves
 
-- `npm test` : 43 tests, dont un fournisseur GSMA simulé (réponse perdue puis nouvel essai = **1 seul débit**) et CamPay sur le crash-test (jeton expiré, réponse perdue, signature).
+- `npm test` : 47 tests (+1 sur un vrai PostgreSQL si PGlite est installé), dont un fournisseur GSMA simulé (réponse perdue puis nouvel essai = **1 seul débit**) et CamPay sur le crash-test (jeton expiré, réponse perdue, signature).
+- `crash-test/basculement.mjs` : 1 000 paiements avec PSP principal + secours. Bascule naïve après 15 s : **40 clients débités deux fois, 200 000 FCFA pris en trop sans le voir**. Avec Kinyan : 0 (hypothèses écrites dans le rapport, à remplacer par tes chiffres).
 - `crash-test/` : intégration CamPay naïve **1/10, 134 950 FCFA perdus** ; intégration robuste **10/10, 0 FCFA**.
 
 ## Limites connues
