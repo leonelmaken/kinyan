@@ -28,8 +28,16 @@ CREATE TABLE IF NOT EXISTS kinyan_webhooks (
   received_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );`;
 
-export function sqlStore({ query, schema = SCHEMA_SQL }) {
-  if (typeof query !== 'function') throw new Error('sqlStore : passe une fonction query(text, params)');
+// Même schéma pour SQLite / Cloudflare D1 (dialect: 'sqlite').
+export const SCHEMA_SQLITE = SCHEMA_SQL.replaceAll('JSONB', 'TEXT').replaceAll('TIMESTAMPTZ', 'TEXT').replaceAll('DEFAULT now()', 'DEFAULT CURRENT_TIMESTAMP');
+
+// dialect 'postgres' (défaut) ou 'sqlite' (Cloudflare D1, SQLite 3.35+ : ON CONFLICT et RETURNING).
+// Cloudflare D1 :  sqlStore({ dialect: 'sqlite', query: (t, p) => env.DB.prepare(t).bind(...p).all().then(r => ({ rows: r.results })) })
+export function sqlStore({ query: rawQuery, dialect = 'postgres', schema }) {
+  if (typeof rawQuery !== 'function') throw new Error('sqlStore : passe une fonction query(text, params)');
+  const sqlite = dialect === 'sqlite';
+  schema ??= sqlite ? SCHEMA_SQLITE : SCHEMA_SQL;
+  const query = sqlite ? (t, p) => rawQuery(t.replace(/\$(\d+)/g, '?$1').replaceAll('now()', 'CURRENT_TIMESTAMP'), p) : rawQuery;
   const rows = r => r?.rows ?? r ?? [];
   const parse = v => (typeof v === 'string' ? JSON.parse(v) : v);
   return {

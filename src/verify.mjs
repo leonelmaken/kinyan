@@ -61,7 +61,9 @@ const clean = ref => String(ref ?? '').trim();
 // Clé du registre : majuscules, sans espaces ni tirets. « mp-12 34 » et « MP1234 » sont le MÊME reçu.
 const keyOf = ref => clean(ref).toUpperCase().replace(/[\s\-_.]/g, '');
 
-export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 72, pendingTimeoutMinutes = 15, now = () => Date.now() }) {
+export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 72, pendingTimeoutMinutes = 15, now = () => Date.now(), timeZone = 'Africa/Douala' }) {
+  const quand = d => new Date(d).toLocaleString('fr-FR', { timeZone, dateStyle: 'short', timeStyle: 'short' });
+  const jour = d => new Date(d).toLocaleDateString('fr-FR', { timeZone });
   if (!provider?.lookup) throw new Error('Le fournisseur doit savoir lire un paiement (lookup)');
   const no = (raison, extra = {}) => ({ verdict: VERDICTS.NE_PAS_LIVRER, raison, ...extra });
   const getNote = async key => (typeof store.getNote === 'function' ? store.getNote(key) : null);
@@ -80,7 +82,7 @@ export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 
 
       const key = keyOf(ref);
       const already = await store.get(key);
-      if (already) return no(`Cette référence a déjà servi le ${new Date(already.at).toLocaleString('fr-FR')}. Un même reçu ne paie qu'une fois.`, { deja: already });
+      if (already) return no(`Cette référence a déjà servi le ${quand(already.at)}. Un même reçu ne paie qu'une fois.`, { deja: already });
 
       let t;
       try { t = await provider.lookup(ref); }
@@ -107,7 +109,7 @@ export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 
 
       const when = Date.parse(t.completedAt || t.createdAt || '');
       if (Number.isFinite(when) && now() - when > maxAgeHours * 3600_000)
-        return no(`Paiement trop ancien (${new Date(when).toLocaleDateString('fr-FR')}). Un vieux reçu peut être réutilisé : demande un nouveau paiement.`);
+        return no(`Paiement trop ancien (${jour(when)}). Un vieux reçu peut être réutilisé : demande un nouveau paiement.`);
 
       // Dernière barrière : on « consomme » la référence. Si une autre caisse l'a prise entre-temps, on refuse.
       const info = { at: new Date(now()).toISOString(), montant: toDecimal(t.amount), devise: t.amount.currency, caisse: cashier };
@@ -117,7 +119,7 @@ export function createVerifier({ provider, store = memoryStore(), maxAgeHours = 
       // Succès tardif : on avait dit « ne livre pas » (attente trop longue, expiré…) et l'argent est arrivé ensuite.
       const note = await getNote(key);
       if (note?.refusedAt)
-        ok.alerte = `Ce paiement avait été refusé le ${new Date(note.refusedAt).toLocaleString('fr-FR')}, puis l'argent est arrivé. Si le client est reparti sans marchandise, rappelle-le.`;
+        ok.alerte = `Ce paiement avait été refusé le ${quand(note.refusedAt)}, puis l'argent est arrivé. Si le client est reparti sans marchandise, rappelle-le.`;
       return ok;
     },
   };

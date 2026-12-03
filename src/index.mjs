@@ -9,6 +9,6 @@ export { camerpayProvider } from './adapters/camerpay.mjs';
 export { createIntent, attempt, canFallback, refreshIntent, settle } from './orchestrator.mjs';
 export { reconcileFloat, routePayout, planRebalance } from './treasury.mjs';
 export { createVerifier, memoryStore, fileStore, demoProvider, VERDICTS } from './verify.mjs';
-export { sqlStore, SCHEMA_SQL } from './sqlstore.mjs';
+export { sqlStore, SCHEMA_SQL, SCHEMA_SQLITE } from './sqlstore.mjs';
 export { webhookGuard, memoryWebhookJournal } from './webhooks.mjs';
 export { httpClient } from './http.mjs';

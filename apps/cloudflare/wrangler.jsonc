@@ -1,0 +1,16 @@
+{
+  // Kinyan « Vérifie avant de livrer » sur Cloudflare Workers (offre gratuite).
+  // Déploiement : voir apps/cloudflare/README.md
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "kinyan-verifie",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+  "vars": { "FOURNISSEUR": "demo", "AGE_MAX_HEURES": "72" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "kinyan", "database_id": "A_REMPLIR_APRES_wrangler_d1_create" }
+  ],
+  "routes": [{ "pattern": "verifie.leonelmaken.com", "custom_domain": true }],
+  "observability": { "enabled": true }
+}

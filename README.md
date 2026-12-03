@@ -95,7 +95,8 @@ Kinyan calcule et propose ; il ne déplace jamais l'argent lui-même.
 | `src/treasury.mjs` | Total des wallets contre soldes réels des PSP, choix du PSP qui paie un retrait, plan de rééquilibrage |
 | `src/adapters/notchpay.mjs` | Traducteur Notch Pay (signature `X-Notch-Signature` vérifiée) |
 | `src/verify.mjs` | Vérificateur « livrer / attendre / ne pas livrer », registre anti-réutilisation des reçus |
-| `apps/verifie/` | Petite page web prête à l'emploi pour le commerçant |
+| `apps/verifie/` | Petite page web prête à l'emploi pour le commerçant (sur ta machine) |
+| `apps/cloudflare/` | La même page en ligne, gratuite, sur Cloudflare Workers + D1, avec webhooks et compteurs |
 | `crash-test/` | Simulateur de pannes : 10 scénarios, perte chiffrée, badge, mode CI |
 
 ## En 20 lignes
