@@ -75,6 +75,10 @@ With real-time SMS, payments are confirmed through the phone that receives your 
 
 Not yet. Refund the customer from your Mobile Money account, then mark the order as refunded in WooCommerce.
 
+== Screenshots ==
+
+1. The payment method at checkout: amount and number to copy, buttons to open the dialer, the transaction ID (or the whole SMS) and the payer's last 4 digits.
+
 == Changelog ==
 
 = 0.5.0 =
