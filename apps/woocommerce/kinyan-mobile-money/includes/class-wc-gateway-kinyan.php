@@ -5,7 +5,10 @@
  * The customer sends the amount by MTN MoMo or Orange Money, then pastes the transaction ID from their SMS.
  *   LIVRER        → order paid (Processing), automatically.
  *   ATTENDRE      → order On hold; re-checked every 5 minutes for 1 hour, then every hour, then cancelled
- *                   (stock restored) after the delay chosen by the merchant.
+ *                   (stock restored) after the delay chosen by the merchant (2 hours by default).
+ *                   Re-checks run with Action Scheduler (shipped with WooCommerce), visible in
+ *                   Tools > Scheduled Actions. If the merchant's phone stops forwarding SMS while orders
+ *                   wait, the store admin gets an email and a warning in the dashboard.
  *   NE_PAS_LIVRER → the order is not confirmed. The customer sees one neutral message, whatever the reason:
  *                   telling a stranger "amount too low" or "already used" would reveal that the ID exists.
  *                   The exact reason goes into the order note, for the merchant.
@@ -23,6 +26,9 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 	const FAST_PAUSE     = 300;
 	const SLOW_PAUSE     = 3600;
 	const MAX_REFUSALS   = 5;    // unconfirmed IDs per customer connection and per hour
+	const GROUP          = 'kinyan-mobile-money';
+	const SILENT_AFTER   = 3600; // phone considered silent after 1 hour without SMS…
+	const WAITING_AFTER  = 1800; // …while an order has been waiting for 30 minutes
 
 	public function __construct() {
 		$this->id                 = 'kinyan';
@@ -92,9 +98,9 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 			'annuler'     => array(
 				'title'             => __( 'Cancel unpaid orders after (hours)', 'kinyan-mobile-money' ),
 				'type'              => 'number',
-				'default'           => '24',
+				'default'           => '2',
 				'custom_attributes' => array( 'min' => 1, 'max' => 168, 'step' => 1 ),
-				'description'       => __( 'An order still unconfirmed after this delay is cancelled and its stock restored.', 'kinyan-mobile-money' ),
+				'description'       => __( 'An order still unconfirmed after this delay is cancelled and its stock restored. Keep it short: a waiting order holds the stock.', 'kinyan-mobile-money' ),
 			),
 		);
 	}
@@ -302,11 +308,60 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 		return array( 'result' => 'success', 'redirect' => $this->get_return_url( $order ) );
 	}
 
+	/** Action Scheduler when available (more reliable, with logs and retries), WP-Cron otherwise. */
 	public static function schedule( $order_id, $try, $delay ) {
 		$args = array( (int) $order_id, (int) $try );
+		if ( function_exists( 'as_schedule_single_action' ) ) {
+			if ( ! as_has_scheduled_action( 'kinyan_mm_recheck', $args, self::GROUP ) ) {
+				as_schedule_single_action( time() + $delay, 'kinyan_mm_recheck', $args, self::GROUP );
+			}
+			return;
+		}
 		if ( ! wp_next_scheduled( 'kinyan_mm_recheck', $args ) ) {
 			wp_schedule_single_event( time() + $delay, 'kinyan_mm_recheck', $args );
 		}
+	}
+
+	/**
+	 * Orders wait, and the merchant's phone has forwarded no SMS for a while: it may be off, out of battery
+	 * or offline. Warn the store admin (email at most every 6 hours, plus a dashboard notice).
+	 */
+	private static function watch_phone( $order, $r ) {
+		if ( empty( $r['sms_actif'] ) ) {
+			return;
+		}
+		$last  = '' !== $r['dernier_sms'] ? (int) strtotime( $r['dernier_sms'] ) : 0;
+		$since = (int) $order->get_meta( '_kinyan_since' );
+		$now   = time();
+		if ( $last > (int) get_option( 'kinyan_mm_silent', 0 ) ) {
+			delete_option( 'kinyan_mm_silent' );   // the phone spoke again
+		}
+		if ( ! $since || $now - $since < self::WAITING_AFTER || $last >= $since || $now - $last < self::SILENT_AFTER ) {
+			return;
+		}
+		update_option( 'kinyan_mm_silent', $now, false );
+		if ( false !== get_transient( 'kinyan_mm_silent_mail' ) ) {
+			return;
+		}
+		set_transient( 'kinyan_mm_silent_mail', 1, 6 * HOUR_IN_SECONDS );
+		$when = $last ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $last ) : __( 'never', 'kinyan-mobile-money' );
+		/* translators: %s: site name */
+		$subject = sprintf( __( '[%s] Mobile Money: your phone has stopped forwarding SMS', 'kinyan-mobile-money' ), wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) );
+		/* translators: 1: date of the last SMS received, 2: order number */
+		$body = sprintf( __( "Orders are waiting for their Mobile Money payment, but the phone that forwards your payment SMS to Kinyan has sent nothing since: %1\$s.\n\nCheck that the phone is on, charged, connected to the internet, and that the SMS forwarding app is running.\n\nOldest waiting order: #%2\$s.", 'kinyan-mobile-money' ), $when, $order->get_order_number() );
+		wp_mail( get_option( 'admin_email' ), $subject, $body );
+		/* translators: %s: date of the last SMS received */
+		$order->add_order_note( sprintf( __( 'Kinyan: no SMS forwarded by the merchant phone since %s. Store admin warned.', 'kinyan-mobile-money' ), $when ) );
+	}
+
+	/** Dashboard warning while the phone is silent. */
+	public static function admin_notice() {
+		$t = (int) get_option( 'kinyan_mm_silent', 0 );
+		if ( ! $t || time() - $t > 12 * HOUR_IN_SECONDS || ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+		echo '<div class="notice notice-warning"><p><strong>' . esc_html__( 'Mobile Money (Kinyan):', 'kinyan-mobile-money' ) . '</strong> '
+			. esc_html__( 'orders are waiting and your phone has not forwarded any payment SMS for over an hour. Check that it is on, connected, and that the SMS forwarding app is running.', 'kinyan-mobile-money' ) . '</p></div>';
 	}
 
 	/** Re-checks an order waiting for payment (scheduled task, customer page view, or admin button). */
@@ -336,8 +391,9 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 			$order->add_order_note( sprintf( __( 'Kinyan: still waiting — %s', 'kinyan-mobile-money' ), $r['raison'] ) );
 			return;
 		}
+		self::watch_phone( $order, $r );
 		$s        = self::settings();
-		$hours    = max( 1, min( 168, (int) ( isset( $s['annuler'] ) ? $s['annuler'] : 24 ) ) );
+		$hours    = max( 1, min( 168, (int) ( isset( $s['annuler'] ) ? $s['annuler'] : 2 ) ) );
 		$since    = (int) $order->get_meta( '_kinyan_since' );
 		$deadline = ( $since ? $since : time() ) + $hours * HOUR_IN_SECONDS;
 		if ( time() >= $deadline ) {

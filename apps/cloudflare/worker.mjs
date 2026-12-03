@@ -60,6 +60,8 @@ const AJOUTS = [
   "ALTER TABLE kinyan_lignes ADD COLUMN payeur4 TEXT",
   // Empreinte de la clé d'API d'un site marchand (WooCommerce…).
   "ALTER TABLE kinyan_marchands ADD COLUMN h_api TEXT",
+  // Dernier SMS transmis par le téléphone du commerçant : s'il se tait alors que des commandes attendent, on prévient.
+  "ALTER TABLE kinyan_marchands ADD COLUMN dernier_sms TEXT",
 ];
 
 let ready = null;                                  // schéma créé une fois par isolat
@@ -150,7 +152,7 @@ async function espaceBoutique(env, q, id) {
   if (!/^[a-z2-9]{10}$/.test(id)) return null;
   const m = (await q("SELECT * FROM kinyan_marchands WHERE id = ?1 AND statut = 'actif'", [id])).rows[0];
   if (!m || !env.KINYAN_PEPPER) return null;
-  return { id, nom: m.nom, mode: 'releve', base: `/api/b/${id}`, prefixe: `${id}:`, sel: m.sel, hSms: m.h_sms || null, hApi: m.h_api || null, plafondSms: Number(m.plafond_sms ?? 50000),
+  return { id, nom: m.nom, mode: 'releve', base: `/api/b/${id}`, prefixe: `${id}:`, sel: m.sel, hSms: m.h_sms || null, hApi: m.h_api || null, dernierSms: m.dernier_sms || null, plafondSms: Number(m.plafond_sms ?? 50000),
     code: async (role, c) => sameSecret(await empreinte(env.KINYAN_PEPPER, m.sel, role, String(c || '')), role === 'gerant' ? m.h_gerant : m.h_boutique) };
 }
 const fenetre = () => { const d = new Date(); d.setUTCMinutes(Math.floor(d.getUTCMinutes() / 15) * 15, 0, 0); return d.toISOString(); };
@@ -213,13 +215,20 @@ const devise = d => (DEVISES.has(String(d || '').toUpperCase()) ? String(d).toUp
 
 // ---------- Actions ----------
 async function verifier(request, env, q, store, esp) {
-  if (tooMany('v-' + ipOf(request))) return json(429, { verdict: 'ATTENDRE', raison: 'Trop de vérifications. Patiente une minute.' });
+  // Limite de débit : une caisse, par connexion (30 par minute). Un site marchand (clé d'API), par boutique (300 par
+  // minute) : sinon toutes les boutiques d'un même hébergeur mutualisé, qui partagent une adresse IP, se bloqueraient.
+  const parCle = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').startsWith('kny_');
+  // Une clé fausse est freinée par le verrou des codes faux (10 par connexion en 15 min) ; la limite par boutique
+  // ne compte que les appels déjà authentifiés, pour qu'un inconnu ne puisse pas épuiser celle d'une boutique.
+  const limite429 = () => json(429, { verdict: 'ATTENDRE', raison: 'Trop de vérifications. Patiente une minute.' });
+  if (!parCle && tooMany('v-' + ipOf(request))) return limite429();
   if (esp.id === RACINE && esp.mode !== 'demo' && !env.CODE_BOUTIQUE) return json(503, { verdict: 'ATTENDRE', raison: 'Outil pas encore configuré (code boutique manquant).' });
   const { v: b, trop, mauvais } = await lireJson(request, 20_000);
   if (trop || mauvais) return json(400, { verdict: 'NE_PAS_LIVRER', raison: 'Demande illisible.' });
   const cle = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   const refus = cle.startsWith('kny_') ? await exigerCle(q, env, request, esp, cle) : await exiger(q, env, request, esp, 'boutique', b.code, true);
   if (refus) return refus;
+  if (parCle && tooMany('vk-' + esp.id, 300)) return limite429();
   if (esp.mode === 'releve' && esp.id !== RACINE) {
     const l = (await q('SELECT montant, sens, doublon, source, payeur4 FROM kinyan_lignes WHERE marchand = ?1 AND transaction_id = ?2', [esp.id, canonicalId(b.reference)])).rows[0];
     // Le client dit avec quel numéro il a payé : s'il ne correspond pas au SMS, ce n'est pas son paiement
@@ -253,6 +262,9 @@ async function verifier(request, env, q, store, esp) {
         : 'Aucun relevé importé pour le moment. Le gérant doit importer un relevé.' });
     }
   }
+  // En attente avec le temps réel actif : on dit quand le téléphone a transmis son dernier SMS.
+  // Un site marchand s'en sert pour prévenir si le téléphone est éteint alors que des commandes attendent.
+  if (r.verdict === 'ATTENDRE' && esp.hSms) r.dernierSms = esp.dernierSms;
   await count(q, `verif_${r.verdict}`);
   return json(200, r);
 }
@@ -362,6 +374,7 @@ async function recevoirSms(request, env, q, esp) {
   if (tooMany('sms-' + esp.id, 60)) return json(429, { erreur: 'Trop de SMS.' });
   const jeton = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!jeton || !sameSecret(await empreinte(env.KINYAN_PEPPER, esp.sel, 'sms', jeton), esp.hSms)) { await count(q, 'sms_refuse'); return json(401, { erreur: 'Jeton incorrect.' }); }
+  await q('UPDATE kinyan_marchands SET dernier_sms = ?1 WHERE id = ?2', [new Date().toISOString(), esp.id]);   // le téléphone est vivant
   const { v: b, trop, mauvais } = await lireJson(request, 10_000);
   if (trop || mauvais) return json(400, { erreur: 'Demande illisible.' });
   const p = parseSmsPaiement({ from: b.from, text: b.text, receivedStamp: b.receivedStamp });

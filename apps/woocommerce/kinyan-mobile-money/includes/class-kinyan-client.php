@@ -42,7 +42,7 @@ class Kinyan_Client {
 	}
 
 	/**
-	 * @return array{verdict:string, raison:string, statut:string, http:int}
+	 * @return array{verdict:string, raison:string, statut:string, http:int, sms_actif:bool, dernier_sms:string}
 	 */
 	public function verify( $reference, $amount, $currency, $cashier, $payer = '' ) {
 		if ( ! $this->ready() ) {
@@ -86,6 +86,9 @@ class Kinyan_Client {
 			'raison'  => isset( $body['raison'] ) ? sanitize_text_field( $body['raison'] ) : '',
 			'statut'  => isset( $body['statut'] ) ? sanitize_key( $body['statut'] ) : '',
 			'http'    => $http,
+			// Real-time SMS on: when the merchant's phone last forwarded an SMS ('' = never).
+			'sms_actif'   => 200 === $http && array_key_exists( 'dernierSms', $body ),
+			'dernier_sms' => isset( $body['dernierSms'] ) ? sanitize_text_field( $body['dernierSms'] ) : '',
 		);
 	}
 }

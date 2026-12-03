@@ -8,3 +8,8 @@
 defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 delete_option( 'woocommerce_kinyan_settings' );
 wp_clear_scheduled_hook( 'kinyan_mm_recheck' );
+if ( function_exists( 'as_unschedule_all_actions' ) ) {
+	as_unschedule_all_actions( 'kinyan_mm_recheck', array(), 'kinyan-mobile-money' );
+}
+delete_option( 'kinyan_mm_silent' );
+delete_transient( 'kinyan_mm_silent_mail' );

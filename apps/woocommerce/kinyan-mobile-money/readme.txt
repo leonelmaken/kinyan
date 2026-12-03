@@ -4,7 +4,7 @@ Tags: mobile money, mtn momo, orange money, cameroon, payment
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.3.0
+Stable tag: 0.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -21,7 +21,7 @@ Kinyan Mobile Money adds a payment method to your checkout:
 3. Kinyan checks on your own account that the money arrived, for the right amount, from that number, and that this ID was never used before.
 
 * **Paid**: the order moves to Processing automatically.
-* **Not arrived yet**: the order waits On hold and is re-checked automatically (every 5 minutes for the first hour, then every hour). Unpaid orders are cancelled after the delay you choose, and their stock is restored.
+* **Not arrived yet**: the order waits On hold and is re-checked automatically (every 5 minutes for the first hour, then every hour). Unpaid orders are cancelled after the delay you choose (2 hours by default), and their stock is restored.
 * **Refused** (wrong amount, ID already used, money sent out instead of received): the order is not confirmed. The customer sees one neutral message, so a fraudster learns nothing about other people's payments; the exact reason is written in the order note for you.
 
 Kinyan never receives, holds or moves money. It reads your own account (your Mobile Money statement, or the payment SMS your phone receives) to tell whether a payment arrived. If Kinyan cannot be reached, orders are never confirmed by mistake: they wait.
@@ -63,11 +63,24 @@ The order stays On hold and is never confirmed without a confirmation. It is re-
 
 No. An ID can confirm only one order, both in your store and in your Kinyan space.
 
+= My site has few visitors. Will re-checks still run? =
+
+Re-checks use Action Scheduler, which ships with WooCommerce (see Tools > Scheduled Actions). Like WP-Cron, it is triggered by visits to your site. On a quiet site, add a real cron job at your host that calls `https://your-site/wp-cron.php` every 5 minutes, and set `define( 'DISABLE_WP_CRON', true );` in wp-config.php. An order is also re-checked each time the customer opens their order page.
+
+= What if my phone is off? =
+
+With real-time SMS, payments are confirmed through the phone that receives your Mobile Money SMS. If orders wait and that phone has forwarded nothing for over an hour, you get an email (at most every 6 hours) and a warning in your dashboard.
+
 = Does it handle refunds? =
 
 Not yet. Refund the customer from your Mobile Money account, then mark the order as refunded in WooCommerce.
 
 == Changelog ==
+
+= 0.4.0 =
+* Re-checks run with Action Scheduler (WooCommerce) instead of plain WP-Cron.
+* Email and dashboard warning when your phone stops forwarding payment SMS while orders wait.
+* Unpaid orders are cancelled after 2 hours by default (was 24), so stock is not held for long.
 
 = 0.3.0 =
 * The customer also gives the last 4 digits of the number they paid from: a guessed or stolen ID is refused.
