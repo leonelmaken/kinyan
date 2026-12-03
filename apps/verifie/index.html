@@ -33,6 +33,11 @@
   .ATTENDRE .icon { animation:spin 2s linear infinite; display:inline-block; }
   .rule { margin-top:22px; font-size:14px; color:var(--muted); border-left:3px solid var(--line); padding-left:12px; }
   .demo { margin-top:14px; font-size:14px; color:var(--muted); }
+  #releve { margin-top:26px; background:var(--card); border:1px dashed var(--line); border-radius:16px; padding:16px; display:grid; gap:12px; }
+  #releve h2 { font-size:17px; margin:0; } #releve p { margin:0; font-size:14px; color:var(--muted); }
+  #releve input[type=file] { font-size:15px; padding:10px; }
+  #releve button { background:#fff; color:var(--ink); border:1.5px solid var(--ink); font-size:17px; padding:12px; }
+  #relMsg { font-size:15px; font-weight:600; }
   .demo code { background:#fff; border:1px solid var(--line); border-radius:6px; padding:1px 6px; cursor:pointer; }
   @keyframes pop { from { transform:scale(.9); opacity:0 } to { transform:none; opacity:1 } }
   @keyframes shake { 20%,60% { transform:translateX(-8px) } 40%,80% { transform:translateX(8px) } }
@@ -61,6 +66,15 @@
   <div id="res" role="status" aria-live="polite"><div class="icon"></div><div class="big"></div><div class="why"></div><div class="alerte" hidden></div></div>
 
   <p class="rule">Règle simple : pas de confirmation ici = pas de marchandise. Même si le client insiste, même s'il montre un SMS.</p>
+  <form id="releve" hidden autocomplete="off">
+    <h2>Importer le relevé MoMo (gérant)</h2>
+    <p>Appli MoMo &gt; Relevé &gt; télécharger le PDF. Le fichier est lu sur ce téléphone : seules les lignes (date, montant, ID) sont envoyées, pas les noms.</p>
+    <input id="pdf" type="file" accept="application/pdf" required>
+    <label>Code gérant <input id="codeGerant" type="password" required></label>
+    <button id="relGo">Importer</button>
+    <div id="relMsg" role="status" aria-live="polite"></div>
+  </form>
+
   <p class="demo" id="demo" hidden>Essai : touche <code>DEMO-OK-5000</code> <code>DEMO-ATTENTE</code> <code>DEMO-ECHEC</code> <code>DEMO-EXPIRE</code> <code>DEMO-ANNULE</code> <code>DEMO-ABANDON</code> <code>DEMO-VIEUX</code> ou invente une référence.</p>
 </main>
 <script>
@@ -69,6 +83,52 @@
   if ('__MODE__' === 'demo') { $('demo').hidden = false; $('montant').value = '5000'; }
   $('demo').addEventListener('click', e => { if (e.target.tagName === 'CODE') { $('ref').value = e.target.textContent; $('f').requestSubmit(); } });
   try { $('code').value = sessionStorage.getItem('kinyan-code') || ''; } catch {}
+
+  if ('__MODE__' === 'releve') {
+    $('releve').hidden = false;
+    $('ref').placeholder = 'ex. 20014285682'; $('ref').inputMode = 'numeric';
+    $('ref').parentElement.firstChild.textContent = 'ID de transaction (dans le SMS du client)';
+  }
+  // Même regroupement que linesFromPdfItems (src/statement.mjs) : à garder identique.
+  const lignes = items => {
+    const L = [];
+    for (const it of items) {
+      if (!it.str || !it.str.trim()) continue;
+      const y = it.transform[5], x = it.transform[4];
+      let l = L.find(l => Math.abs(l.y - y) <= 2);
+      if (!l) L.push(l = { y, parts: [] });
+      l.parts.push({ x, s: it.str.trim() });
+    }
+    return L.sort((a, b) => b.y - a.y).map(l => l.parts.sort((a, b) => a.x - b.x).map(p => p.s).join('  ')).join('\n');
+  };
+  $('releve').addEventListener('submit', async e => {
+    e.preventDefault();
+    const msg = $('relMsg'), go = $('relGo'); go.disabled = true; msg.style.color = ''; msg.textContent = 'Lecture du PDF…';
+    try {
+      const pdfjs = await import('/pdfjs/pdf.min.mjs');
+      pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(await $('pdf').files[0].arrayBuffer()), isEvalSupported: false }).promise;
+      let texte = '';
+      for (let p = 1; p <= doc.numPages; p++) texte += lignes((await (await doc.getPage(p)).getTextContent()).items) + '\n';
+      // On n'envoie que les lignes de transactions (elles commencent par une date) : pas l'en-tête avec le titulaire.
+      // Chaque ligne est réduite à : date, type, montant, ID. Les noms et numéros restent sur le téléphone.
+      const DATE = /^\s*\d{1,2}\s+\S+\s+\d{4}\s+\d{1,2}:\d{2}/, MID = /(?:^|\s)([+-]\d{1,3}(?:[ \u00a0\u202f]\d{3})+|[+-]\d+)\s+(\d{9,12})(?=\s|$)/;
+      texte = texte.split('\n').map(l => {
+        const d = DATE.exec(l); if (!d) return null;
+        const reste = l.slice(d[0].length), m = MID.exec(reste); if (!m) return null;
+        return `${d[0].trim()}  ${reste.trim().split('  ')[0]}  ${m[1]}  ${m[2]}`;
+      }).filter(Boolean).join('\n');
+      msg.textContent = 'Envoi…';
+      const http = await fetch('/api/releve', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: $('codeGerant').value, texte }) });
+      const r = await http.json();
+      if (!http.ok) throw new Error(r.erreur || 'Erreur ' + http.status);
+      const d = s => new Date(s).toLocaleString('fr-FR', { timeZone: 'Africa/Douala', dateStyle: 'short', timeStyle: 'short' });
+      msg.style.color = 'var(--ok)';
+      msg.textContent = `✅ ${r.lignes} lignes lues, dont ${r.recus} paiements reçus (du ${d(r.du)} au ${d(r.au)}).`;
+    } catch (err) { msg.style.color = 'var(--no)'; msg.textContent = '⛔ ' + (err.message || 'Lecture impossible'); }
+    go.disabled = false;
+  });
 
   $('f').addEventListener('submit', async e => {
     e.preventDefault();

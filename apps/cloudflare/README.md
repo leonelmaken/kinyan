@@ -32,6 +32,20 @@ npx wrangler secret put NOTCHPAY_WEBHOOK_SECRET
 npx wrangler deploy
 ```
 
+## Mode relevé (sans agrégateur, dès aujourd'hui)
+
+Le commerçant n'a besoin que de son compte MTN MoMo. Le gérant télécharge le relevé PDF dans l'appli MoMo et l'importe sur la page ; la caisse vérifie ensuite l'**ID de transaction** que le client voit dans son SMS.
+
+```bash
+npx wrangler secret put CODE_GERANT      # pour importer le relevé
+npx wrangler secret put CODE_BOUTIQUE    # pour vérifier à la caisse
+npx wrangler deploy --var FOURNISSEUR:releve
+```
+
+- Le PDF est lu dans le navigateur (pdf.js, servi par le worker) : seules date, type, montant et ID sont envoyés. Ni noms ni numéros.
+- Un ID d'argent **sorti** (achat, retrait) est refusé. Un ID absent du dernier relevé donne « attends » : il faut importer un relevé plus récent.
+- Limite : le relevé est importé par le gérant, Kinyan ne peut pas prouver qu'il n'a pas été retouché. D'où un code gérant séparé du code caisse.
+
 Adresse du webhook à donner à Notch Pay : `https://verifie.leonelmaken.com/webhooks/notchpay`
 
 ## Limites de l'offre gratuite (déc. 2026)

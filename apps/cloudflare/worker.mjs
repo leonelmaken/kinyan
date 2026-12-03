@@ -8,23 +8,29 @@
 //   GET  /api/sante             « ok » (surveillance)
 //
 // Secrets (jamais dans le code) : wrangler secret put CODE_BOUTIQUE | STATS_TOKEN | NOTCHPAY_PUBLIC_KEY |
-//   NOTCHPAY_WEBHOOK_SECRET | CAMERPAY_TOKEN | CAMERPAY_WEBHOOK_SECRET | CAMPAY_USERNAME | CAMPAY_PASSWORD
-// Variable : FOURNISSEUR = demo | notchpay | campay | camerpay (wrangler.jsonc)
+//   NOTCHPAY_WEBHOOK_SECRET | CAMERPAY_TOKEN | CAMERPAY_WEBHOOK_SECRET | CAMPAY_USERNAME | CAMPAY_PASSWORD | CODE_GERANT
+// Variable : FOURNISSEUR = demo | releve | notchpay | campay | camerpay (wrangler.jsonc)
+// Mode « releve » : le gérant importe son relevé MoMo (POST /api/releve, code gérant), la caisse vérifie les ID.
 // Règle : hors mode démo, sans CODE_BOUTIQUE, le vérificateur refuse de répondre (il est sur Internet).
 import page from '../verifie/index.html';
-import { createVerifier, demoProvider, notchpayProvider, campayProvider, camerpayProvider, sqlStore, webhookGuard } from '../../src/index.mjs';
+import { createVerifier, demoProvider, notchpayProvider, campayProvider, camerpayProvider, sqlStore, webhookGuard,
+  parseMomoStatement, statementProvider, money, toDecimal } from '../../src/index.mjs';
 
 // Limites de l'offre gratuite Cloudflare (déc. 2026) : servent aux jauges de l'admin.
 export const LIMITES_GRATUITES = { requetesParJour: 100000, ecrituresD1ParJour: 100000, lecturesD1ParJour: 5000000, tailleBaseOctets: 500 * 1024 * 1024 };
 
 const STATS_SQL = `CREATE TABLE IF NOT EXISTS kinyan_stats (
   day TEXT NOT NULL, event TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, event))`;
+// Lignes de relevé : ni nom ni numéro de téléphone, seulement ce qui sert à vérifier.
+const RELEVE_SQL = `CREATE TABLE IF NOT EXISTS kinyan_releve (
+  transaction_id TEXT PRIMARY KEY, at TEXT NOT NULL, montant TEXT NOT NULL, devise TEXT NOT NULL,
+  sens TEXT NOT NULL, type TEXT, doublon INTEGER NOT NULL DEFAULT 0, importe_le TEXT NOT NULL)`;
 
 let ready = null;                                  // schéma créé une fois par isolat
 function setup(env) {
   const q = (t, p = []) => env.DB.prepare(t).bind(...p).all().then(r => ({ rows: r.results, meta: r.meta }));
   const store = sqlStore({ dialect: 'sqlite', query: q });
-  ready ??= (async () => { await store.init(); await q(STATS_SQL); })().catch(e => { ready = null; throw e; });
+  ready ??= (async () => { await store.init(); await q(STATS_SQL); await q(RELEVE_SQL); })().catch(e => { ready = null; throw e; });
   return { q, store };
 }
 
@@ -34,8 +40,12 @@ async function count(q, event) {
   catch { /* un compteur ne doit jamais bloquer une vérification */ }
 }
 
-function provider(env) {
+function provider(env, q) {
   const mode = String(env.FOURNISSEUR || 'demo').toLowerCase();
+  if (mode === 'releve') return statementProvider({ find: async id => {
+    const r = (await q('SELECT * FROM kinyan_releve WHERE transaction_id = ?1', [id])).rows[0];
+    return r ? { transactionId: r.transaction_id, at: r.at, sens: r.sens, doublon: !!r.doublon, amount: money(r.montant, r.devise) } : null;
+  } });
   if (mode === 'notchpay') return notchpayProvider({ publicKey: env.NOTCHPAY_PUBLIC_KEY, webhookSecret: env.NOTCHPAY_WEBHOOK_SECRET });
   if (mode === 'campay') return campayProvider({ baseUrl: env.CAMPAY_URL || 'https://demo.campay.net', username: env.CAMPAY_USERNAME, password: env.CAMPAY_PASSWORD });
   if (mode === 'camerpay') return camerpayProvider({ token: env.CAMERPAY_TOKEN, webhookSecret: env.CAMERPAY_WEBHOOK_SECRET });
@@ -43,7 +53,7 @@ function provider(env) {
 }
 
 const HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
-  'content-security-policy': "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'" };
+  'content-security-policy': "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src 'self'; frame-ancestors 'none'" };
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { ...HEADERS, 'content-type': 'application/json; charset=utf-8' } });
 
 function sameSecret(a, b) {                       // comparaison à temps constant
@@ -80,10 +90,49 @@ export default {
       if (mode !== 'demo' && !env.CODE_BOUTIQUE) return json(503, { verdict: 'ATTENDRE', raison: 'Outil pas encore configuré (code boutique manquant).' });
       let b; try { b = await request.json(); } catch { return json(400, { verdict: 'NE_PAS_LIVRER', raison: 'Demande illisible.' }); }
       if (env.CODE_BOUTIQUE && !sameSecret(b.code, env.CODE_BOUTIQUE)) { await count(q, 'code_refuse'); return json(401, { verdict: 'NE_PAS_LIVRER', raison: 'Code boutique incorrect.' }); }
-      const verifier = createVerifier({ provider: provider(env), store, maxAgeHours: Number(env.AGE_MAX_HEURES || 72) });
+      const verifier = createVerifier({ provider: provider(env, q), store, maxAgeHours: Number(env.AGE_MAX_HEURES || 72) });
       const r = await verifier.check({ reference: String(b.reference || '').slice(0, 80), expectedAmount: String(b.montant || '').replace(/\s/g, ''), cashier: String(b.caisse || '').slice(0, 40) || null });
+      if (mode === 'releve' && r.statut === 'INCONNU') {
+        const id = String(b.reference || '').replace(/\D/g, '');
+        const row = (await q('SELECT sens, doublon FROM kinyan_releve WHERE transaction_id = ?1', [id])).rows[0];
+        if (row) {                                              // dans le relevé, mais pas un vrai paiement reçu
+          Object.assign(r, { statut: row.doublon ? 'DOUBLON' : 'ENVOYE', raison: row.doublon
+            ? 'Cet ID apparaît plusieurs fois avec des montants différents dans tes relevés. Ne livre pas, vérifie dans ton appli MoMo.'
+            : "Cet ID est un argent SORTI de ton compte (achat, retrait, transfert), pas un paiement reçu. Ne livre pas." });
+          await count(q, `verif_${r.verdict}`);
+          return json(200, r);
+        }
+        // pas (encore) dans le relevé : on attend, on ne refuse pas
+        const last = (await q('SELECT MAX(importe_le) AS t FROM kinyan_releve')).rows[0]?.t;
+        const h = last ? new Date(last).toLocaleString('fr-FR', { timeZone: 'Africa/Douala', dateStyle: 'short', timeStyle: 'short' }) : null;
+        Object.assign(r, { verdict: 'ATTENDRE', statut: 'PAS_DANS_LE_RELEVE', raison: h
+          ? `Cet ID n'est pas dans le dernier relevé importé (${h}). Ne livre pas encore : télécharge un relevé à jour et importe-le.`
+          : 'Aucun relevé importé pour le moment. Le gérant doit importer le relevé MoMo.' });
+      }
       await count(q, `verif_${r.verdict}`);
       return json(200, r);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/releve') {
+      if (mode !== 'releve') return json(404, { erreur: 'mode relevé non actif' });
+      if (tooMany('releve-' + (request.headers.get('cf-connecting-ip') || 'x'))) return json(429, { erreur: 'Trop d\'essais. Patiente une minute.' });
+      if (!env.CODE_GERANT) return json(503, { erreur: 'Code gérant pas encore configuré.' });
+      let b; try { b = await request.json(); } catch { return json(400, { erreur: 'Demande illisible.' }); }
+      if (!sameSecret(b.code, env.CODE_GERANT)) { await count(q, 'code_refuse'); return json(401, { erreur: 'Code gérant incorrect.' }); }
+      const texte = String(b.texte || '');
+      if (texte.length > 2_000_000) return json(413, { erreur: 'Relevé trop long : prends une période plus courte.' });
+      const { rows, ignored } = parseMomoStatement(texte);
+      if (!rows.length) return json(422, { erreur: 'Aucune ligne reconnue. Est-ce bien le relevé PDF de l\'appli MoMo ?' });
+      const now = new Date().toISOString();
+      const ins = env.DB.prepare(`INSERT INTO kinyan_releve (transaction_id, at, montant, devise, sens, type, doublon, importe_le)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        ON CONFLICT (transaction_id) DO UPDATE SET importe_le = excluded.importe_le,
+          doublon = CASE WHEN kinyan_releve.montant <> excluded.montant OR kinyan_releve.sens <> excluded.sens THEN 1 ELSE kinyan_releve.doublon | excluded.doublon END`);
+      const res = await env.DB.batch(rows.map(r => ins.bind(r.transactionId, r.at, toDecimal(r.amount), r.amount.currency, r.sens, r.type, r.doublon ? 1 : 0, now)));
+      await count(q, 'releve_importe');
+      const dates = rows.map(r => r.at).sort();
+      return json(200, { lignes: rows.length, recus: rows.filter(r => r.sens === 'recu').length, ignorees: ignored.length,
+        ecritures: res.reduce((n, x) => n + (x.meta?.changes || 0), 0), du: dates[0], au: dates.at(-1) });
     }
 
     const hook = /^\/webhooks\/(notchpay|camerpay)$/.exec(url.pathname);

@@ -97,6 +97,7 @@ Kinyan calcule et propose ; il ne déplace jamais l'argent lui-même.
 | `src/verify.mjs` | Vérificateur « livrer / attendre / ne pas livrer », registre anti-réutilisation des reçus |
 | `apps/verifie/` | Petite page web prête à l'emploi pour le commerçant (sur ta machine) |
 | `apps/cloudflare/` | La même page en ligne, gratuite, sur Cloudflare Workers + D1, avec webhooks et compteurs |
+| `src/statement.mjs` | Vérifier **sans agrégateur** : lit le relevé PDF MTN MoMo du commerçant (ID de transaction, montant, sens) |
 | `crash-test/` | Simulateur de pannes : 10 scénarios, perte chiffrée, badge, mode CI |
 
 ## En 20 lignes
