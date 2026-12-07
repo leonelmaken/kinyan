@@ -34,7 +34,7 @@ final class Kinyan_Blocks extends AbstractPaymentMethodType {
 			KINYAN_MM_VERSION,
 			true
 		);
-		wp_set_script_translations( 'kinyan-mobile-money-blocks', 'kinyan-mobile-money', plugin_dir_path( KINYAN_MM_FILE ) . 'languages' );
+		wp_set_script_translations( 'kinyan-mobile-money-blocks', 'kinyan-mobile-money' );
 		return array( 'kinyan-mobile-money-blocks' );
 	}
 

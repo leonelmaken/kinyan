@@ -13,3 +13,7 @@ if ( function_exists( 'as_unschedule_all_actions' ) ) {
 }
 delete_option( 'kinyan_mm_silent' );
 delete_transient( 'kinyan_mm_silent_mail' );
+delete_option( 'kinyan_mm_waits' );
+delete_option( 'kinyan_mm_incident' );
+delete_transient( 'kinyan_mm_incident_mail' );
+delete_transient( 'kinyan_mm_stuck_mail' );

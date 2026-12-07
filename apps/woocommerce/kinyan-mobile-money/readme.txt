@@ -4,7 +4,7 @@ Tags: mobile money, mtn momo, orange money, cameroon, payment
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.5.0
+Stable tag: 0.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -18,7 +18,7 @@ Kinyan Mobile Money adds a payment method to your checkout:
 
 1. The customer sees the exact amount and your MTN MoMo and/or Orange Money number, with buttons to copy the amount and the number and to open their phone dialer on the right code (*126#, #150#, or the code you set for your country).
 2. They pay from their phone, then paste the transaction ID, or their whole confirmation SMS (the ID is found in it), and type the last 4 digits of the number they paid from.
-3. Kinyan checks on your own account that the money arrived, for the right amount, from that number, and that this ID was never used before.
+3. Kinyan checks on your own account that the money arrived, for the right amount, and that this ID was never used before. When real-time SMS forwarding is on, it also checks that the payment came from the number whose last 4 digits the customer typed. With statements only, the ID and amount checks apply.
 
 * **Paid**: the order moves to Processing automatically.
 * **Not arrived yet**: the order waits On hold and is re-checked automatically (every 5 minutes for the first hour, then every hour). Unpaid orders are cancelled after the delay you choose (2 hours by default), and their stock is restored.
@@ -61,6 +61,10 @@ Mobile Money transaction IDs follow each other. Without a second check, someone 
 
 The order stays On hold and is never confirmed without a confirmation. It is re-checked automatically, and also each time the customer opens their order page.
 
+= What happens during an operator or network outage? =
+
+When many orders start waiting at the same time, Kinyan treats it as an outage: you get one email and a dashboard warning instead of one alert per order, and waiting orders are not cancelled at your deadline. Kinyan keeps checking them every hour for up to 24 more hours, so a payment that arrives once the network is back still confirms the order.
+
 = Can a customer reuse an old transaction ID? =
 
 No. An ID can confirm only one order, both in your store and in your Kinyan space.
@@ -82,6 +86,17 @@ Not yet. Refund the customer from your Mobile Money account, then mark the order
 1. The payment method at checkout: amount and number to copy, buttons to open the dialer, the transaction ID (or the whole SMS) and the payer's last 4 digits.
 
 == Changelog ==
+
+= 0.6.0 =
+* A payment still unconfirmed after 15 minutes is flagged in the order note, and the store admin gets an email (at most one every 15 minutes).
+* Outage detection: when 5 orders start waiting within 10 minutes, one grouped email and a dashboard warning replace per-order alerts.
+* During an outage, waiting orders are no longer cancelled at the deadline: cancellation is postponed by up to 24 hours, so a payment that arrives once the network is back is not lost.
+
+= 0.5.1 =
+* Sites behind a trusted reverse proxy can pass the real visitor address with the `kinyan_mm_client_ip` filter.
+* The guessing limit now relies on the connection address seen by the server only.
+* Translations are now delivered by WordPress.org.
+* Clearer description of which checks need real-time SMS.
 
 = 0.5.0 =
 * Buttons to copy the amount and the number, and to open the dialer on the MTN MoMo or Orange Money code.

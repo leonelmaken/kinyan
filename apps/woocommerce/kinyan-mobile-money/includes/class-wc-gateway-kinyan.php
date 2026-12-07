@@ -29,6 +29,11 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 	const GROUP          = 'kinyan-mobile-money';
 	const SILENT_AFTER   = 3600; // phone considered silent after 1 hour without SMS…
 	const WAITING_AFTER  = 1800; // …while an order has been waiting for 30 minutes
+	const STUCK_AFTER    = 900;  // a payment still unconfirmed after 15 minutes is flagged to the store
+	const INCIDENT_COUNT = 5;    // 5 orders starting to wait…
+	const INCIDENT_SPAN  = 600;  // …within 10 minutes = probable outage, one grouped alert
+	const INCIDENT_HOLD  = 3600; // an outage is considered over 1 hour after the last sign of it
+	const GRACE_MAX      = 86400; // during an outage, cancellation is postponed by up to 24 hours
 
 	public function __construct() {
 		$this->id                 = 'kinyan';
@@ -281,7 +286,14 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 
 	/** Brake against guessing: unconfirmed IDs counted per customer connection, per hour. */
 	private static function refusal_key() {
-		$ip = WC_Geolocation::get_ip_address();
+		// Only the address seen by the server: forwarding headers can be set by the client.
+		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		/**
+		 * Sites behind a trusted reverse proxy (Cloudflare, load balancer) can return the real visitor address here.
+		 *
+		 * @param string $ip Address seen by the server.
+		 */
+		$ip = (string) apply_filters( 'kinyan_mm_client_ip', $ip );
 		return 'kinyan_mm_rf_' . md5( $ip . wp_salt( 'nonce' ) );
 	}
 
@@ -349,7 +361,9 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 			self::count_refusal();
 			$order->update_status( 'on-hold', __( 'Mobile Money payment not confirmed yet: Kinyan checks again automatically.', 'kinyan-mobile-money' ) );
 			$order->update_meta_data( '_kinyan_since', time() );
+			self::note_unreachable( $order, $r );
 			$order->save();
+			self::track_wait();
 			self::schedule( $order_id, 1, self::FAST_PAUSE );
 		}
 		if ( WC()->cart ) {
@@ -404,8 +418,84 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 		$order->add_order_note( sprintf( __( 'Kinyan: no SMS forwarded by the merchant phone since %s. Store admin warned.', 'kinyan-mobile-money' ), $when ) );
 	}
 
+	/** Kinyan itself could not answer (network error, server error, unreadable answer). */
+	private static function unreachable( $r ) {
+		return 'ATTENDRE' === $r['verdict'] && ( 0 === (int) $r['http'] || (int) $r['http'] >= 500 );
+	}
+
+	private static function note_unreachable( $order, $r ) {
+		if ( self::unreachable( $r ) ) {
+			$order->update_meta_data( '_kinyan_unreachable', time() );
+		}
+	}
+
+	/** An outage is suspected: Kinyan unreachable for this order recently, or many orders waiting at once. */
+	private static function outage_suspected( $order ) {
+		$last = (int) $order->get_meta( '_kinyan_unreachable' );
+		return ( $last && time() - $last < self::INCIDENT_HOLD ) || self::incident_active();
+	}
+
+	public static function incident_active() {
+		$t = (int) get_option( 'kinyan_mm_incident', 0 );
+		return $t && time() - $t < self::INCIDENT_HOLD;
+	}
+
+	/**
+	 * Each new waiting order is recorded. Many of them within a few minutes usually means an outage
+	 * (operator network, aggregator, or Kinyan): one grouped alert instead of one per order.
+	 */
+	private static function track_wait() {
+		$now   = time();
+		$waits = array_filter( (array) get_option( 'kinyan_mm_waits', array() ), function ( $t ) use ( $now ) {
+			return $now - (int) $t < self::INCIDENT_SPAN;
+		} );
+		$waits[] = $now;
+		update_option( 'kinyan_mm_waits', array_values( $waits ), false );
+		if ( count( $waits ) < self::INCIDENT_COUNT ) {
+			return;
+		}
+		update_option( 'kinyan_mm_incident', $now, false );
+		if ( false !== get_transient( 'kinyan_mm_incident_mail' ) ) {
+			return;
+		}
+		set_transient( 'kinyan_mm_incident_mail', 1, HOUR_IN_SECONDS );
+		/* translators: %s: site name */
+		$subject = sprintf( __( '[%s] Mobile Money: probable payment outage', 'kinyan-mobile-money' ), wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) );
+		/* translators: 1: number of orders, 2: number of minutes */
+		$body = sprintf( __( "%1\$d orders started waiting for their Mobile Money payment within %2\$d minutes. This usually means an outage (operator network, payment aggregator or Kinyan).\n\nKinyan keeps checking these orders automatically and will not cancel them while the outage lasts. You will not receive one email per order.\n\nSee the orders On hold in WooCommerce > Orders.", 'kinyan-mobile-money' ), count( $waits ), (int) ( self::INCIDENT_SPAN / 60 ) );
+		wp_mail( get_option( 'admin_email' ), $subject, $body );
+	}
+
+	/**
+	 * A payment still unconfirmed after 15 minutes is flagged once in the order note. Outside an outage,
+	 * the store admin also gets an email (at most one every 15 minutes, so a busy store is not flooded).
+	 */
+	private static function flag_stuck( $order, $r ) {
+		$since = (int) $order->get_meta( '_kinyan_since' );
+		if ( ! $since || time() - $since < self::STUCK_AFTER || $order->get_meta( '_kinyan_stuck' ) ) {
+			return;
+		}
+		$order->update_meta_data( '_kinyan_stuck', time() );
+		/* translators: 1: transaction ID, 2: last reason given by Kinyan */
+		$order->add_order_note( sprintf( __( 'Kinyan: payment still unconfirmed after 15 minutes (ID %1$s). Last check: %2$s. Kinyan keeps checking automatically; you can also check your Mobile Money account and use "Re-check payment with Kinyan".', 'kinyan-mobile-money' ), (string) $order->get_meta( '_kinyan_reference' ), $r['raison'] ) );
+		$order->save();
+		if ( self::outage_suspected( $order ) || false !== get_transient( 'kinyan_mm_stuck_mail' ) ) {
+			return;
+		}
+		set_transient( 'kinyan_mm_stuck_mail', 1, 15 * MINUTE_IN_SECONDS );
+		/* translators: 1: site name, 2: order number */
+		$subject = sprintf( __( '[%1$s] Mobile Money: order #%2$s still waiting for its payment', 'kinyan-mobile-money' ), wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ), $order->get_order_number() );
+		/* translators: 1: order number, 2: transaction ID, 3: last reason given by Kinyan */
+		$body = sprintf( __( "Order #%1\$s has been waiting for its Mobile Money payment for more than 15 minutes.\n\nTransaction ID given by the customer: %2\$s\nLast check: %3\$s\n\nKinyan keeps checking automatically. If the customer insists they paid, look for this ID in your Mobile Money account, then use \"Re-check payment with Kinyan\" in the order actions.", 'kinyan-mobile-money' ), $order->get_order_number(), (string) $order->get_meta( '_kinyan_reference' ), $r['raison'] );
+		wp_mail( get_option( 'admin_email' ), $subject, $body );
+	}
+
 	/** Dashboard warning while the phone is silent. */
 	public static function admin_notice() {
+		if ( self::incident_active() && current_user_can( 'manage_woocommerce' ) ) {
+			echo '<div class="notice notice-warning"><p><strong>' . esc_html__( 'Mobile Money (Kinyan):', 'kinyan-mobile-money' ) . '</strong> '
+				. esc_html__( 'probable payment outage. Many orders are waiting for their payment. Kinyan keeps checking them and will not cancel them while the outage lasts.', 'kinyan-mobile-money' ) . '</p></div>';
+		}
 		$t = (int) get_option( 'kinyan_mm_silent', 0 );
 		if ( ! $t || time() - $t > 12 * HOUR_IN_SECONDS || ! current_user_can( 'manage_woocommerce' ) ) {
 			return;
@@ -442,10 +532,24 @@ class WC_Gateway_Kinyan extends WC_Payment_Gateway {
 			return;
 		}
 		self::watch_phone( $order, $r );
+		self::note_unreachable( $order, $r );
+		$order->save();
+		self::flag_stuck( $order, $r );
 		$s        = self::settings();
 		$hours    = max( 1, min( 168, (int) ( isset( $s['annuler'] ) ? $s['annuler'] : 2 ) ) );
 		$since    = (int) $order->get_meta( '_kinyan_since' );
 		$deadline = ( $since ? $since : time() ) + $hours * HOUR_IN_SECONDS;
+		if ( time() >= $deadline && self::outage_suspected( $order ) && time() < $deadline + self::GRACE_MAX ) {
+			if ( ! $order->get_meta( '_kinyan_grace' ) ) {
+				$order->update_meta_data( '_kinyan_grace', time() );
+				$order->add_order_note( __( 'Kinyan: cancellation postponed. A payment outage is suspected: the money may still arrive once the network is back. Kinyan keeps checking every hour, for up to 24 more hours.', 'kinyan-mobile-money' ) );
+				$order->save();
+			}
+			if ( $try > 0 ) {
+				self::schedule( $order_id, $try + 1, self::SLOW_PAUSE );
+			}
+			return;
+		}
 		if ( time() >= $deadline ) {
 			/* translators: %d: number of hours */
 			$order->update_status( 'cancelled', sprintf( __( 'Kinyan: payment still not confirmed after %d hours. Order cancelled, stock restored. If the money arrives later, Kinyan will flag it: contact the customer.', 'kinyan-mobile-money' ), $hours ) );
